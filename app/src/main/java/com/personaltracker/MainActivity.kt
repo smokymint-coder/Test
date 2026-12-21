@@ -59,19 +59,23 @@ private enum class Tab(val label:String){Today("Today"),Habits("Habits"),Commitm
 @Composable private fun TodayScreen(habits:List<Habit>,logs:List<HabitLog>,tasks:List<TrackerTask>,commitments:List<Commitment>,nav:(Tab)->Unit,check:(Habit)->Unit,taskDone:(TrackerTask,Boolean)->Unit){
  val done=habits.count{h->(logs.firstOrNull{it.habitId==h.id}?.count?:0)>=h.target}
  val date=remember{SimpleDateFormat("EEEE, d MMMM",Locale.getDefault()).format(Date())}
- LazyColumn(contentPadding=PaddingValues(bottom=18.dp)){
-  item{Header("YOUR PERSONAL SPACE","Today",date.replaceFirstChar{it.uppercase()})}
-  item{Panel{Row(verticalAlignment=Alignment.CenterVertically){Column(Modifier.weight(1f)){Text("Daily overview",color=Muted,fontSize=13.sp);Text("$done of ${habits.size} habits",color=Ink,fontSize=22.sp,fontWeight=FontWeight.Bold)};Box(Modifier.size(58.dp).background(Violet.copy(alpha=.12f),CircleShape),contentAlignment=Alignment.Center){Text(if(habits.isEmpty())"—" else "${done*100/habits.size}%",color=Violet,fontWeight=FontWeight.Bold)}};Spacer(Modifier.height(12.dp));LinearProgressIndicator(progress={if(habits.isEmpty())0f else done.toFloat()/habits.size},modifier=Modifier.fillMaxWidth().height(8.dp),color=Violet,trackColor=Paper)}}
-  item{Section("Habits","See all"){nav(Tab.Habits)}}
-  if(habits.isEmpty())item{Empty("No habits yet","Add a habit and start building a routine.")}
+ LazyColumn(contentPadding=PaddingValues(bottom=22.dp)){
+  item{Box(Modifier.fillMaxWidth().padding(horizontal=16.dp,vertical=10.dp).background(Brush.linearGradient(listOf(Color(0xFFD9E9FF),Color(0xFFE9E2FF),Color(0xFFF9E8F0))),RoundedCornerShape(30.dp)).border(1.dp,Color.White,RoundedCornerShape(30.dp)).padding(21.dp)){
+   Column {Row(verticalAlignment=Alignment.CenterVertically){Column(Modifier.weight(1f)){Text("YOUR PERSONAL SPACE",color=Color(0xFF6987A8),fontSize=10.sp,fontWeight=FontWeight.Bold,letterSpacing=1.6.sp);Text("Good morning!",color=Color(0xFF344C69),fontSize=29.sp,fontWeight=FontWeight.Bold);Text(date.replaceFirstChar{it.uppercase()},color=Color(0xFF657D98),fontSize=12.sp)};Box(Modifier.size(64.dp).background(Color.White.copy(alpha=.58f),CircleShape),contentAlignment=Alignment.Center){Text("🌿",fontSize=34.sp)}}
+    Spacer(Modifier.height(19.dp))
+    Row(Modifier.fillMaxWidth().background(Color.White.copy(alpha=.76f),RoundedCornerShape(20.dp)).padding(15.dp),verticalAlignment=Alignment.CenterVertically){Column(Modifier.weight(1f)){Text("Your daily progress",color=Muted,fontSize=12.sp);Text("$done of ${habits.size} habits",color=Ink,fontSize=21.sp,fontWeight=FontWeight.Bold);Spacer(Modifier.height(8.dp));LinearProgressIndicator(progress={if(habits.isEmpty())0f else done.toFloat()/habits.size},modifier=Modifier.fillMaxWidth().height(7.dp),color=Mint,trackColor=Color(0xFFE5EFE8))};Spacer(Modifier.width(12.dp));Box(Modifier.size(58.dp).background(Color(0xFFE8F2E9),CircleShape),contentAlignment=Alignment.Center){Text(if(habits.isEmpty())"—" else "${done*100/habits.size}%",color=Color(0xFF4F9274),fontWeight=FontWeight.Bold,fontSize=16.sp)}}
+   };Text("✦",Modifier.align(Alignment.TopEnd).padding(top=8.dp,end=85.dp),color=Color.White,fontSize=22.sp)
+  }}
+  item{Section("Your habits","See all"){nav(Tab.Habits)}}
+  if(habits.isEmpty())item{Empty("A fresh start 🌱","Add a habit and let small steps grow into something meaningful.")}
   items(habits.take(4),key={it.id}){h->HabitRow(h,logs.firstOrNull{it.habitId==h.id}?.count?:0,check)}
   item{Section("Tasks","Open list"){nav(Tab.Tasks)}}
   val open=tasks.filter{!it.isDone}
-  if(open.isEmpty())item{Empty("Nothing waiting","Your task list is clear.")}
-  items(open.take(4),key={it.id}){t->Row(Modifier.fillMaxWidth().padding(horizontal=20.dp,vertical=6.dp),verticalAlignment=Alignment.CenterVertically){Checkbox(t.isDone,{taskDone(t,it)},colors=CheckboxDefaults.colors(checkedColor=Mint));Text(t.title,Modifier.weight(1f),color=Ink);Text(t.priority,color=Muted,fontSize=11.sp)}}
-  item{Section("Commitments","View"){nav(Tab.Commitments)}}
-  if(commitments.none{it.isActive})item{Empty("No active commitments","Track something important from its start date.")}
-  items(commitments.filter{it.isActive}.take(3),key={it.id}){c->Row(Modifier.fillMaxWidth().padding(horizontal=22.dp,vertical=7.dp),verticalAlignment=Alignment.CenterVertically){Icon(Icons.Default.Flag,null,tint=Coral);Spacer(Modifier.width(10.dp));Column{Text(c.title,color=Ink,fontWeight=FontWeight.SemiBold);Text(elapsed(c.startedAt),color=Muted,fontSize=12.sp)}}}
+  if(open.isEmpty())item{Empty("Nothing waiting","Your task list is clear. Enjoy the breathing room.")}
+  items(open.take(4),key={it.id}){t->Row(Modifier.fillMaxWidth().padding(horizontal=19.dp,vertical=5.dp).background(Color.White,RoundedCornerShape(18.dp)).padding(horizontal=10.dp,vertical=5.dp),verticalAlignment=Alignment.CenterVertically){Checkbox(t.isDone,{taskDone(t,it)},colors=CheckboxDefaults.colors(checkedColor=Mint));Text(t.title,Modifier.weight(1f),color=Ink);Text(t.priority,color=Muted,fontSize=11.sp)}}
+  item{Section("Commitments","View all"){nav(Tab.Commitments)}}
+  if(commitments.none{it.isActive})item{Empty("Room for a new commitment","Track something important from the day you begin.")}
+  items(commitments.filter{it.isActive}.take(3),key={it.id}){c->Row(Modifier.fillMaxWidth().padding(horizontal=19.dp,vertical=5.dp).background(Color(0xFFFFF7F1),RoundedCornerShape(18.dp)).padding(14.dp),verticalAlignment=Alignment.CenterVertically){Box(Modifier.size(38.dp).background(Color(0xFFFBE6D9),CircleShape),contentAlignment=Alignment.Center){Text("🌼",fontSize=20.sp)};Spacer(Modifier.width(10.dp));Column{Text(c.title,color=Ink,fontWeight=FontWeight.SemiBold);Text(elapsed(c.startedAt),color=Muted,fontSize=12.sp)}}}
  }
 }
 @Composable private fun HabitRow(h:Habit,count:Int,onCheck:(Habit)->Unit){Row(Modifier.fillMaxWidth().padding(horizontal=19.dp,vertical=6.dp).background(Color.White,RoundedCornerShape(16.dp)).padding(12.dp),verticalAlignment=Alignment.CenterVertically){Box(Modifier.size(38.dp).background(Mint.copy(alpha=.13f),CircleShape),contentAlignment=Alignment.Center){Icon(Icons.Default.Spa,null,tint=Mint)};Spacer(Modifier.width(11.dp));Column(Modifier.weight(1f)){Text(h.title,color=Ink,fontWeight=FontWeight.SemiBold);Text("$count / ${h.target} ${h.unit} · ${h.period}",color=Muted,fontSize=11.sp)};FilledTonalButton(onClick={onCheck(h)},enabled=count<h.target,contentPadding=PaddingValues(horizontal=13.dp,vertical=6.dp)){Text(if(count>=h.target)"Done" else "+1")}}}
