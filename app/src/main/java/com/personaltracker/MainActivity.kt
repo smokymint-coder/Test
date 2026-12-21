@@ -30,7 +30,7 @@ private val Ink=Color(0xFF26364A); private val Muted=Color(0xFF78879A); private 
 class MainActivity:ComponentActivity(){
  override fun onCreate(savedInstanceState:Bundle?){super.onCreate(savedInstanceState);val dao=TrackerDatabase.get(this).dao();setContent{MaterialTheme(colorScheme=lightColorScheme(primary=Violet,secondary=Mint,tertiary=Coral,background=Paper,surface=Color.White,onSurface=Ink)){TrackerApp(dao)}}}
 }
-private enum class Tab(val label:String){Today("Today"),Habits("Habits"),Commitments("Commitments"),Tasks("Tasks"),Stats("Stats")}
+private enum class Tab(val label:String){Today("Today"),Habits("Habits"),Commitments("Commit"),Tasks("Tasks"),Stats("Stats")}
 @Composable private fun TrackerApp(dao:TrackerDao){
  var tab by remember{mutableStateOf(Tab.Today)}
  val habits by dao.observeHabits().collectAsStateWithLifecycle(emptyList())
@@ -40,7 +40,7 @@ private enum class Tab(val label:String){Today("Today"),Habits("Habits"),Commitm
  val logs by dao.observeLogs(day).collectAsStateWithLifecycle(emptyList())
  val scope= rememberCoroutineScope()
  fun check(h:Habit){scope.launch{val old=dao.getLog(h.id,day);dao.saveLog(HabitLog(id=old?.id?:0,habitId=h.id,dayKey=day,count=minOf(h.target,(old?.count?:0)+1)))}}
- Scaffold(containerColor=Paper,bottomBar={NavigationBar(containerColor=Color(0xFFFCFDFF),tonalElevation=8.dp){val icons=listOf(Icons.Default.Today,Icons.Default.CheckCircle,Icons.Default.Timer,Icons.Default.Checklist,Icons.Default.BarChart);Tab.values().forEachIndexed{i,t->NavigationBarItem(selected=tab==t,onClick={tab=t},icon={Icon(icons[i],null)},label={Text(t.label,fontSize=10.sp)},colors=NavigationBarItemDefaults.colors(selectedIconColor=Violet,indicatorColor=Violet.copy(alpha=.12f),selectedTextColor=Violet))}}}){p->
+ Scaffold(containerColor=Paper,bottomBar={NavigationBar(containerColor=Color(0xFFFCFDFF),tonalElevation=8.dp){val icons=listOf(Icons.Default.Today,Icons.Default.CheckCircle,Icons.Default.Timer,Icons.Default.Checklist,Icons.Default.BarChart);Tab.values().forEachIndexed{i,t->NavigationBarItem(selected=tab==t,onClick={tab=t},icon={Icon(icons[i],null)},label={Text(t.label,fontSize=9.sp,maxLines=1,softWrap=false)},colors=NavigationBarItemDefaults.colors(selectedIconColor=Violet,indicatorColor=Violet.copy(alpha=.12f),selectedTextColor=Violet))}}}){p->
   Column(Modifier.fillMaxSize().padding(p)){
    when(tab){
     Tab.Today->TodayScreen(habits,logs,tasks,commitments,{tab=it},{check(it)},{t,d->scope.launch{dao.setTaskDone(t.id,d)}})
@@ -54,15 +54,15 @@ private enum class Tab(val label:String){Today("Today"),Habits("Habits"),Commitm
 }
 @Composable private fun Header(kicker:String,title:String,subtitle:String?=null){Column(Modifier.fillMaxWidth().padding(horizontal=22.dp,vertical=20.dp)){Text(kicker.uppercase(),color=Mint,fontSize=10.sp,fontWeight=FontWeight.Bold,letterSpacing=1.8.sp);Text(title,color=Ink,fontSize=32.sp,fontWeight=FontWeight.Bold,letterSpacing=(-.7).sp);if(subtitle!=null)Text(subtitle,color=Muted,fontSize=13.sp)}}
 @Composable private fun Panel(content:@Composable ColumnScope.()->Unit){Column(Modifier.fillMaxWidth().padding(horizontal=16.dp,vertical=7.dp).background(Color.White.copy(alpha=.96f),RoundedCornerShape(26.dp)).border(1.dp,Color(0xFFE7EDF6),RoundedCornerShape(26.dp)).padding(18.dp),content=content)}
-@Composable private fun Section(title:String,action:String,onClick:()->Unit){Row(Modifier.fillMaxWidth().padding(start=22.dp,end=22.dp,top=17.dp,bottom=5.dp),verticalAlignment=Alignment.CenterVertically){Text(title,Modifier.weight(1f),color=Ink,fontSize=18.sp,fontWeight=FontWeight.Bold);TextButton(onClick=onClick){Text(action,color=Violet)}}}
-@Composable private fun Empty(title:String,body:String){Column(Modifier.fillMaxWidth().padding(horizontal=22.dp,vertical=8.dp)){Text(title,color=Ink,fontWeight=FontWeight.SemiBold);Text(body,color=Muted,fontSize=12.sp)}}
+@Composable private fun Section(title:String,action:String,onClick:()->Unit){Row(Modifier.fillMaxWidth().padding(start=22.dp,end=22.dp,top=12.dp,bottom=3.dp),verticalAlignment=Alignment.CenterVertically){Text(title,Modifier.weight(1f),color=Ink,fontSize=18.sp,fontWeight=FontWeight.Bold);TextButton(onClick=onClick){Text(action,color=Violet)}}}
+@Composable private fun Empty(title:String,body:String){Column(Modifier.fillMaxWidth().padding(horizontal=22.dp,vertical=5.dp)){Text(title,color=Ink,fontWeight=FontWeight.SemiBold);Text(body,color=Muted,fontSize=12.sp)}}
 @Composable private fun TodayScreen(habits:List<Habit>,logs:List<HabitLog>,tasks:List<TrackerTask>,commitments:List<Commitment>,nav:(Tab)->Unit,check:(Habit)->Unit,taskDone:(TrackerTask,Boolean)->Unit){
  val done=habits.count{h->(logs.firstOrNull{it.habitId==h.id}?.count?:0)>=h.target}
- val date=remember{SimpleDateFormat("EEEE, d MMMM",Locale.getDefault()).format(Date())}
+ val now=Calendar.getInstance(); val hour=now.get(Calendar.HOUR_OF_DAY); val greeting=when(hour){in 5..11->"Good morning";in 12..16->"Good afternoon";in 17..21->"Good evening";else->"Good night"}; val date=SimpleDateFormat("EEEE, d MMMM",Locale.getDefault()).format(now.time)
  LazyColumn(contentPadding=PaddingValues(bottom=22.dp)){
-  item{Box(Modifier.fillMaxWidth().padding(horizontal=16.dp,vertical=10.dp).background(Brush.linearGradient(listOf(Color(0xFFD9E9FF),Color(0xFFE9E2FF),Color(0xFFF9E8F0))),RoundedCornerShape(30.dp)).border(1.dp,Color.White,RoundedCornerShape(30.dp)).padding(21.dp)){
-   Column {Row(verticalAlignment=Alignment.CenterVertically){Column(Modifier.weight(1f)){Text("YOUR PERSONAL SPACE",color=Color(0xFF6987A8),fontSize=10.sp,fontWeight=FontWeight.Bold,letterSpacing=1.6.sp);Text("Good morning!",color=Color(0xFF344C69),fontSize=29.sp,fontWeight=FontWeight.Bold);Text(date.replaceFirstChar{it.uppercase()},color=Color(0xFF657D98),fontSize=12.sp)};Box(Modifier.size(64.dp).background(Color.White.copy(alpha=.58f),CircleShape),contentAlignment=Alignment.Center){Text("🌿",fontSize=34.sp)}}
-    Spacer(Modifier.height(19.dp))
+  item{Box(Modifier.fillMaxWidth().padding(horizontal=16.dp,vertical=7.dp).background(Brush.linearGradient(listOf(Color(0xFFEAF3E9),Color(0xFFF4F5E9),Color(0xFFF8F1E8))),RoundedCornerShape(30.dp)).border(1.dp,Color.White,RoundedCornerShape(30.dp)).padding(21.dp)){
+   Column {Row(verticalAlignment=Alignment.CenterVertically){Column(Modifier.weight(1f)){Text("YOUR PERSONAL SPACE",color=Color(0xFF718B7D),fontSize=10.sp,fontWeight=FontWeight.Bold,letterSpacing=1.6.sp);Text("$greeting!",color=Color(0xFF344C69),fontSize=27.sp,fontWeight=FontWeight.Bold);Text(date.replaceFirstChar{it.uppercase()},color=Color(0xFF657D98),fontSize=12.sp)};Box(Modifier.size(64.dp).background(Color.White.copy(alpha=.58f),CircleShape),contentAlignment=Alignment.Center){Text("🌿",fontSize=30.sp)}}
+    Spacer(Modifier.height(13.dp))
     Row(Modifier.fillMaxWidth().background(Color.White.copy(alpha=.76f),RoundedCornerShape(20.dp)).padding(15.dp),verticalAlignment=Alignment.CenterVertically){Column(Modifier.weight(1f)){Text("Your daily progress",color=Muted,fontSize=12.sp);Text("$done of ${habits.size} habits",color=Ink,fontSize=21.sp,fontWeight=FontWeight.Bold);Spacer(Modifier.height(8.dp));LinearProgressIndicator(progress={if(habits.isEmpty())0f else done.toFloat()/habits.size},modifier=Modifier.fillMaxWidth().height(7.dp),color=Mint,trackColor=Color(0xFFE5EFE8))};Spacer(Modifier.width(12.dp));Box(Modifier.size(58.dp).background(Color(0xFFE8F2E9),CircleShape),contentAlignment=Alignment.Center){Text(if(habits.isEmpty())"—" else "${done*100/habits.size}%",color=Color(0xFF4F9274),fontWeight=FontWeight.Bold,fontSize=16.sp)}}
    };Text("✦",Modifier.align(Alignment.TopEnd).padding(top=8.dp,end=85.dp),color=Color.White,fontSize=22.sp)
   }}
