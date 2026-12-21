@@ -15,6 +15,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
@@ -25,9 +26,9 @@ import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
 import java.util.*
 
-private val Ink=Color(0xFF252A35); private val Muted=Color(0xFF858B98); private val Paper=Color(0xFFF7F7F4); private val Violet=Color(0xFF7770C8); private val Mint=Color(0xFF55A88D); private val Coral=Color(0xFFE58D78)
+private val Ink=Color(0xFF26364A); private val Muted=Color(0xFF78879A); private val Paper=Color(0xFFF3F7FF); private val Violet=Color(0xFF8276D8); private val Mint=Color(0xFF6EAD91); private val Coral=Color(0xFFE99A83)
 class MainActivity:ComponentActivity(){
- override fun onCreate(savedInstanceState:Bundle?){super.onCreate(savedInstanceState);val dao=TrackerDatabase.get(this).dao();setContent{MaterialTheme(colorScheme=lightColorScheme(primary=Violet,background=Paper,surface=Color.White,onSurface=Ink)){TrackerApp(dao)}}}
+ override fun onCreate(savedInstanceState:Bundle?){super.onCreate(savedInstanceState);val dao=TrackerDatabase.get(this).dao();setContent{MaterialTheme(colorScheme=lightColorScheme(primary=Violet,secondary=Mint,tertiary=Coral,background=Paper,surface=Color.White,onSurface=Ink)){TrackerApp(dao)}}}
 }
 private enum class Tab(val label:String){Today("Today"),Habits("Habits"),Commitments("Commitments"),Tasks("Tasks"),Stats("Stats")}
 @Composable private fun TrackerApp(dao:TrackerDao){
@@ -39,7 +40,7 @@ private enum class Tab(val label:String){Today("Today"),Habits("Habits"),Commitm
  val logs by dao.observeLogs(day).collectAsStateWithLifecycle(emptyList())
  val scope= rememberCoroutineScope()
  fun check(h:Habit){scope.launch{val old=dao.getLog(h.id,day);dao.saveLog(HabitLog(id=old?.id?:0,habitId=h.id,dayKey=day,count=minOf(h.target,(old?.count?:0)+1)))}}
- Scaffold(containerColor=Paper,bottomBar={NavigationBar(containerColor=Color.White){val icons=listOf(Icons.Default.Today,Icons.Default.CheckCircle,Icons.Default.Timer,Icons.Default.Checklist,Icons.Default.BarChart);Tab.values().forEachIndexed{i,t->NavigationBarItem(selected=tab==t,onClick={tab=t},icon={Icon(icons[i],null)},label={Text(t.label,fontSize=10.sp)},colors=NavigationBarItemDefaults.colors(selectedIconColor=Violet,indicatorColor=Violet.copy(alpha=.12f),selectedTextColor=Violet))}}}){p->
+ Scaffold(containerColor=Paper,bottomBar={NavigationBar(containerColor=Color(0xFFFCFDFF),tonalElevation=8.dp){val icons=listOf(Icons.Default.Today,Icons.Default.CheckCircle,Icons.Default.Timer,Icons.Default.Checklist,Icons.Default.BarChart);Tab.values().forEachIndexed{i,t->NavigationBarItem(selected=tab==t,onClick={tab=t},icon={Icon(icons[i],null)},label={Text(t.label,fontSize=10.sp)},colors=NavigationBarItemDefaults.colors(selectedIconColor=Violet,indicatorColor=Violet.copy(alpha=.12f),selectedTextColor=Violet))}}}){p->
   Column(Modifier.fillMaxSize().padding(p)){
    when(tab){
     Tab.Today->TodayScreen(habits,logs,tasks,commitments,{tab=it},{check(it)},{t,d->scope.launch{dao.setTaskDone(t.id,d)}})
@@ -51,8 +52,8 @@ private enum class Tab(val label:String){Today("Today"),Habits("Habits"),Commitm
   }
  }
 }
-@Composable private fun Header(kicker:String,title:String,subtitle:String?=null){Column(Modifier.fillMaxWidth().padding(horizontal=22.dp,vertical=19.dp)){Text(kicker.uppercase(),color=Violet,fontSize=11.sp,fontWeight=FontWeight.Bold,letterSpacing=1.4.sp);Text(title,color=Ink,fontSize=29.sp,fontWeight=FontWeight.Bold);if(subtitle!=null)Text(subtitle,color=Muted,fontSize=13.sp)}}
-@Composable private fun Panel(content:@Composable ColumnScope.()->Unit){Column(Modifier.fillMaxWidth().padding(horizontal=16.dp,vertical=7.dp).background(Color.White,RoundedCornerShape(22.dp)).padding(17.dp),content=content)}
+@Composable private fun Header(kicker:String,title:String,subtitle:String?=null){Column(Modifier.fillMaxWidth().padding(horizontal=22.dp,vertical=20.dp)){Text(kicker.uppercase(),color=Mint,fontSize=10.sp,fontWeight=FontWeight.Bold,letterSpacing=1.8.sp);Text(title,color=Ink,fontSize=32.sp,fontWeight=FontWeight.Bold,letterSpacing=(-.7).sp);if(subtitle!=null)Text(subtitle,color=Muted,fontSize=13.sp)}}
+@Composable private fun Panel(content:@Composable ColumnScope.()->Unit){Column(Modifier.fillMaxWidth().padding(horizontal=16.dp,vertical=7.dp).background(Color.White.copy(alpha=.96f),RoundedCornerShape(26.dp)).border(1.dp,Color(0xFFE7EDF6),RoundedCornerShape(26.dp)).padding(18.dp),content=content)}
 @Composable private fun Section(title:String,action:String,onClick:()->Unit){Row(Modifier.fillMaxWidth().padding(start=22.dp,end=22.dp,top=17.dp,bottom=5.dp),verticalAlignment=Alignment.CenterVertically){Text(title,Modifier.weight(1f),color=Ink,fontSize=18.sp,fontWeight=FontWeight.Bold);TextButton(onClick=onClick){Text(action,color=Violet)}}}
 @Composable private fun Empty(title:String,body:String){Column(Modifier.fillMaxWidth().padding(horizontal=22.dp,vertical=8.dp)){Text(title,color=Ink,fontWeight=FontWeight.SemiBold);Text(body,color=Muted,fontSize=12.sp)}}
 @Composable private fun TodayScreen(habits:List<Habit>,logs:List<HabitLog>,tasks:List<TrackerTask>,commitments:List<Commitment>,nav:(Tab)->Unit,check:(Habit)->Unit,taskDone:(TrackerTask,Boolean)->Unit){
