@@ -23,16 +23,17 @@ A native Android personal life journal and tracker. Liora is the product name us
 
 ## Data layer status
 - Kotlin + Jetpack Compose Android application.
-- Room database currently uses schema version 3.
+- Room database currently uses schema version 6. Migrations 1→2→3→4→5→6 are registered; migration 5→6 adds commitment pause bookkeeping without deleting existing records.
 - Version 1 to 2 migration preserves existing habits, logs, commitments, and tasks while adding checklists.
 - Version 2 to 3 migration adds nutrition entries, workout sessions and exercises, daily diary entries, and polymorphic media attachments.
 - Nutrition is tracked natively in this app. EatFit integration is not assumed; any future import must be verified and optional.
 
-## Implementation notes
+## Current implementation notes
 - Nutrition values are stored per entry, with a gram amount and macros.
 - Workout sessions support both `quick` and `detailed` modes.
 - Photos are represented as URI attachments associated with a diary or workout record. The UI must use Android's photo picker and persist URI permissions or copy selected media into app-managed storage.
-- Calendar and analytics must query the persisted records rather than showing mock data.
+- Calendar supports day-by-day navigation and reads persisted habit logs, tasks, meals, workouts, steps, and diary entries.
+- Statistics include persisted weekly nutrition totals, workout duration/count, step history, task completion, and habit logs.
 - Any schema change must include a tested Room migration; never use destructive migration.
 
 ## Build
@@ -44,10 +45,9 @@ gradle assembleDebug
 
 APK output: `app/build/outputs/apk/debug/Liora.apk`.
 
-## Remaining implementation phases
-- Compose screens and navigation for nutrition, workouts, diary, and calendar.
-- Photo picker and attachment management.
-- Warm Botanical light/dark themes and manual theme settings.
-- Apply Bad Script consistently to all Material typography and custom text.
-- Charts, date navigation, recurring task support, reminders, export/backup, widget.
-- UI and database migration tests.
+## Remaining work before a final release
+- Photo picker, attachment previews, and durable media access for workouts and diary.
+- Full edit flows for existing habits, tasks, meals, workouts, and diary entries.
+- Monthly trend views, richer charts, recurring tasks, and reminders.
+- Backup/export and restore, plus an Android home-screen widget.
+- Automated Room migration and UI scenario tests, followed by installation and manual testing on a physical Android device.
