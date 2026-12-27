@@ -34,6 +34,7 @@ import com.google.zxing.integration.android.IntentIntegrator
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.personaltracker.data.*
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.delay
 import java.text.SimpleDateFormat
 import java.util.*
 
@@ -87,7 +88,7 @@ private enum class Tab(val label:String){Today("Today"),Habits("Habits"),Commitm
    when(tab){
     Tab.Today->TodayScreen(habits,logs,tasks,commitments,{tab=it},{check(it)},{t,d->scope.launch{dao.setTaskDone(t.id,d)}})
     Tab.Habits->HabitsScreen(habits,logs,day,{n,g,r,u->scope.launch{dao.addHabit(Habit(title=n,target=g,period=r,unit=u))}},{check(it)},{scope.launch{dao.deleteHabit(it)}})
-    Tab.Commitments->CommitmentsScreen(commitments,{n,note->scope.launch{dao.addCommitment(Commitment(title=n,note=note))}},{c->scope.launch{dao.setCommitmentActive(c.id,!c.isActive)}},{c->scope.launch{dao.deleteCommitment(c)}})
+    Tab.Commitments->CommitmentsScreen(commitments,{n,note->scope.launch{dao.addCommitment(Commitment(title=n,note=note))}},{c->scope.launch{if(c.isActive)dao.pauseCommitment(c.id,System.currentTimeMillis()) else dao.resumeCommitment(c.id,System.currentTimeMillis())}},{c->scope.launch{dao.deleteCommitment(c)}})
     Tab.Tasks->TasksScreen(tasks,notes,dao,{n,priority->scope.launch{dao.addTask(TrackerTask(title=n,priority=priority))}},{t,d->scope.launch{dao.setTaskDone(t.id,d)}},{t->scope.launch{dao.deleteTask(t)}},{n->scope.launch{dao.addNote(TrackerNote(title=n))}},{n->scope.launch{dao.deleteNote(n)}},{n,text->scope.launch{dao.addChecklistItem(ChecklistItem(noteId=n,text=text))}},{item,checked->scope.launch{dao.setChecklistItemChecked(item.id,checked)}},{item->scope.launch{dao.deleteChecklistItem(item)}})
     Tab.Stats->StatsScreen(habits,logs,tasks,commitments)
     Tab.Health->HealthScreen(steps,nutrition,workouts,day,dao,{count,goal->scope.launch{dao.saveSteps(StepEntry(dayKey=day,count=count,goal=goal))}},{meal->scope.launch{dao.addNutritionEntry(meal)}},{workout,exercises->scope.launch{val id=dao.addWorkout(workout);exercises.forEach{dao.addWorkoutExercise(it.copy(workoutId=id))}}},{entry->scope.launch{dao.deleteNutritionEntry(entry)}},{entry->scope.launch{dao.deleteWorkout(entry)}})
@@ -138,7 +139,7 @@ private enum class Tab(val label:String){Today("Today"),Habits("Habits"),Commitm
 @Composable private fun CommitmentsScreen(items:List<Commitment>,add:(String,String)->Unit,toggle:(Commitment)->Unit,delete:(Commitment)->Unit){
  var show by remember{mutableStateOf(false)}
  Column(Modifier.fillMaxSize()){Row(verticalAlignment=Alignment.CenterVertically){Box(Modifier.weight(1f)){Header("LONG-TERM TRACKING","Commitments","See how long you have stayed with it.")};IconButton(onClick={show=true},modifier=Modifier.padding(end=14.dp).background(Violet,CircleShape)){Icon(Icons.Default.Add,null,tint=Color.White)}}
- LazyColumn{if(items.isEmpty())item{Empty("Nothing here yet","Add a commitment to start its counter.")};items(items,key={it.id}){c->Panel{Row(verticalAlignment=Alignment.CenterVertically){Column(Modifier.weight(1f)){Text(c.title,color=Ink,fontWeight=FontWeight.Bold,fontSize=17.sp);Text(if(c.isActive)"Started ${SimpleDateFormat("d MMM yyyy",Locale.getDefault()).format(Date(c.startedAt))}" else "Paused",color=Muted,fontSize=14.sp)};IconButton(onClick={toggle(c)}){Icon(if(c.isActive)Icons.Default.PauseCircle else Icons.Default.PlayCircle,null,tint=Violet)};IconButton(onClick={delete(c)}){Icon(Icons.Default.DeleteOutline,null,tint=Muted)}};if(c.isActive)Text(elapsed(c.startedAt),color=Violet,fontSize=24.sp,fontWeight=FontWeight.Bold);if(c.note.isNotBlank())Text(c.note,color=Muted,fontSize=14.sp)}}}}
+ LazyColumn{if(items.isEmpty())item{Empty("Nothing here yet","Add a commitment to start its counter.")};items(items,key={it.id}){c->Panel{Row(verticalAlignment=Alignment.CenterVertically){Column(Modifier.weight(1f)){Text(c.title,color=Ink,fontWeight=FontWeight.Bold,fontSize=17.sp);Text(if(c.isActive)"Started ${SimpleDateFormat("d MMM yyyy",Locale.getDefault()).format(Date(c.startedAt))}" else "Paused",color=Muted,fontSize=14.sp)};IconButton(onClick={toggle(c)}){Icon(if(c.isActive)Icons.Default.PauseCircle else Icons.Default.PlayCircle,null,tint=Violet)};IconButton(onClick={delete(c)}){Icon(Icons.Default.DeleteOutline,null,tint=Muted)}};if(c.isActive)Text(elapsed(c.startedAt,c.pausedDurationMs,c.pausedAt,c.isActive,clockNow),color=Violet,fontSize=24.sp,fontWeight=FontWeight.Bold);if(c.note.isNotBlank())Text(c.note,color=Muted,fontSize=14.sp)}}}}
  if(show){var title by remember{mutableStateOf("")};var note by remember{mutableStateOf("")};AlertDialog(onDismissRequest={show=false},title={Text("New commitment")},text={Column{OutlinedTextField(title,{title=it},label={Text("What are you committing to?")});OutlinedTextField(note,{note=it},label={Text("Note (optional)")})}},confirmButton={TextButton(onClick={if(title.isNotBlank()){add(title.trim(),note.trim());show=false}}){Text("Start")}},dismissButton={TextButton(onClick={show=false}){Text("Cancel")}})}
 }
 @Composable private fun TasksScreen(
@@ -192,7 +193,7 @@ private enum class Tab(val label:String){Today("Today"),Habits("Habits"),Commitm
  Text("Weekly and monthly charts are planned for the next iteration.",Modifier.padding(22.dp),color=Muted,fontSize=14.sp)
  }
 }
-private fun elapsed(start:Long):String{val ms=(System.currentTimeMillis()-start).coerceAtLeast(0);val days=ms/86_400_000;val hours=(ms/3_600_000)%24;val mins=(ms/60_000)%60;return "$days days · $hours hours · $mins min"}
+private fun elapsed(start:Long,pausedDuration:Long=0L,pausedAt:Long?=null,active:Boolean=true,now:Long=System.currentTimeMillis()):String{val effectiveEnd=if(active)now else (pausedAt?:now);val ms=(effectiveEnd-start-pausedDuration).coerceAtLeast(0);val days=ms/86_400_000;val hours=(ms/3_600_000)%24;val mins=(ms/60_000)%60;return "$days days · $hours hours · $mins min"}
 
 
 @Composable private fun MoreScreen(tasks:()->Unit,commitments:()->Unit,stats:()->Unit,calendar:()->Unit,darkMode:Boolean,onDarkMode:(Boolean)->Unit){
