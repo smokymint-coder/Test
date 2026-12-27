@@ -95,7 +95,7 @@ private enum class Tab(val label:String){Today("Today"),Habits("Habits"),Commitm
   Column(Modifier.fillMaxSize().padding(p)){
    when(tab){
     Tab.Today->TodayScreen(habits,logs,tasks,commitments,{tab=it},{check(it)},{t,d->scope.launch{dao.setTaskDone(t.id,d)}})
-    Tab.Habits->HabitsScreen(habits,logs,day,{n,g,r,u->scope.launch{dao.addHabit(Habit(title=n,target=g,period=r,unit=u))}},{check(it)},{scope.launch{dao.deleteHabit(it)}})
+    Tab.Habits->HabitsScreen(habits,logs,day,{n,g,r,u->scope.launch{dao.addHabit(Habit(title=n,target=g,period=r,unit=u))}},{check(it)},{scope.launch{dao.deleteHabit(it)}},{habit->scope.launch{dao.updateHabit(habit)}})
     Tab.Commitments->CommitmentsScreen(commitments,{n,note->scope.launch{dao.addCommitment(Commitment(title=n,note=note))}},{c->scope.launch{if(c.isActive)dao.pauseCommitment(c.id,System.currentTimeMillis()) else dao.resumeCommitment(c.id,System.currentTimeMillis())}},{c->scope.launch{dao.deleteCommitment(c)}})
     Tab.Tasks->TasksScreen(tasks,notes,dao,{n,priority,dueAt->scope.launch{dao.addTask(TrackerTask(title=n,priority=priority,dueAt=dueAt))}},{t,d->scope.launch{dao.setTaskDone(t.id,d)}},{t->scope.launch{dao.deleteTask(t)}},{t->scope.launch{dao.updateTask(t)}},{n->scope.launch{dao.addNote(TrackerNote(title=n))}},{n->scope.launch{dao.deleteNote(n)}},{n,text->scope.launch{dao.addChecklistItem(ChecklistItem(noteId=n,text=text))}},{item,checked->scope.launch{dao.setChecklistItemChecked(item.id,checked)}},{item->scope.launch{dao.deleteChecklistItem(item)}})
     Tab.Stats->StatsScreen(habits,allHabitLogs,tasks,commitments,nutrition,workouts,steps)
@@ -134,15 +134,23 @@ private enum class Tab(val label:String){Today("Today"),Habits("Habits"),Commitm
  }
 }
 @Composable private fun HabitRow(h:Habit,count:Int,onCheck:(Habit)->Unit){Row(Modifier.fillMaxWidth().padding(horizontal=19.dp,vertical=6.dp).background(Color.White,RoundedCornerShape(16.dp)).padding(12.dp),verticalAlignment=Alignment.CenterVertically){Box(Modifier.size(38.dp).background(Mint.copy(alpha=.13f),CircleShape),contentAlignment=Alignment.Center){Icon(Icons.Default.Spa,null,tint=Mint)};Spacer(Modifier.width(11.dp));Column(Modifier.weight(1f)){Text(h.title,color=Ink,fontWeight=FontWeight.SemiBold);Text("$count / ${h.target} ${h.unit} · ${h.period}",color=Muted,fontSize=13.sp)};FilledTonalButton(onClick={onCheck(h)},enabled=count<h.target,contentPadding=PaddingValues(horizontal=13.dp,vertical=6.dp)){Text(if(count>=h.target)"Done" else "+1")}}}
-@Composable private fun HabitsScreen(habits:List<Habit>,logs:List<HabitLog>,day:String,add:(String,Int,String,String)->Unit,check:(Habit)->Unit,delete:(Habit)->Unit){
- var show by remember{mutableStateOf(false)}
+@Composable private fun HabitsScreen(habits:List<Habit>,logs:List<HabitLog>,day:String,add:(String,Int,String,String)->Unit,check:(Habit)->Unit,delete:(Habit)->Unit,update:(Habit)->Unit){
+ var show by remember{mutableStateOf(false)};var editing by remember{mutableStateOf<Habit?>(null)}
  Column(Modifier.fillMaxSize()){Row(verticalAlignment=Alignment.CenterVertically){Box(Modifier.weight(1f)){Header("BUILD YOUR ROUTINE","Habits","Small actions, repeated consistently.")};IconButton(onClick={show=true},modifier=Modifier.padding(end=14.dp).background(Violet,CircleShape)){Icon(Icons.Default.Add,null,tint=Color.White)}}
- LazyColumn{if(habits.isEmpty())item{Empty("Start with one habit","Choose something small enough to repeat.")};items(habits,key={it.id}){h->HabitRow(h,logs.firstOrNull{it.habitId==h.id}?.count?:0,check);TextButton(onClick={delete(h)},modifier=Modifier.align(Alignment.End)){Text("Remove",color=Muted,fontSize=13.sp)}}}}
+ LazyColumn{if(habits.isEmpty())item{Empty("Start with one habit","Choose something small enough to repeat.")};items(habits,key={it.id}){h->HabitRow(h,logs.firstOrNull{it.habitId==h.id}?.count?:0,check);Row(Modifier.align(Alignment.End)){TextButton(onClick={editing=h}){Text("Edit",color=Violet,fontSize=13.sp)};TextButton(onClick={delete(h)}){Text("Remove",color=Muted,fontSize=13.sp)}}}}}
  if(show)HabitDialog({show=false},add)
+ if(editing!=null)EditHabitDialog(editing!!,{editing=null},{update(it);editing=null})
 }
 @Composable private fun HabitDialog(close:()->Unit,save:(String,Int,String,String)->Unit){
  var title by remember{mutableStateOf("")};var target by remember{mutableStateOf("1")};var period by remember{mutableStateOf("Daily")};var unit by remember{mutableStateOf("times")}
  AlertDialog(onDismissRequest=close,title={Text("New habit")},text={Column(verticalArrangement=Arrangement.spacedBy(9.dp)){OutlinedTextField(title,{title=it},label={Text("Habit name")},singleLine=true);OutlinedTextField(target,{target=it.filter(Char::isDigit)},label={Text("Target amount")},keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Number),singleLine=true);Text("Repeat period",color=Muted,fontSize=14.sp);Row(horizontalArrangement=Arrangement.spacedBy(5.dp)){listOf("Daily","Weekly","Monthly").forEach{FilterChip(period==it,{period=it},label={Text(it)})}};OutlinedTextField(unit,{unit=it},label={Text("Unit (times, pages, glasses…)")},singleLine=true)}},confirmButton={TextButton(onClick={if(title.isNotBlank()){save(title.trim(),(target.toIntOrNull()?:1).coerceAtLeast(1),period,unit.ifBlank{"times"});close()}}){Text("Save")}},dismissButton={TextButton(onClick=close){Text("Cancel")}})
+}
+@Composable private fun EditHabitDialog(habit:Habit,close:()->Unit,save:(Habit)->Unit){
+ var title by remember(habit.id){mutableStateOf(habit.title)}
+ var target by remember(habit.id){mutableStateOf(habit.target.toString())}
+ var period by remember(habit.id){mutableStateOf(habit.period)}
+ var unit by remember(habit.id){mutableStateOf(habit.unit)}
+ AlertDialog(onDismissRequest=close,title={Text("Edit habit")},text={Column(verticalArrangement=Arrangement.spacedBy(9.dp)){OutlinedTextField(title,{title=it},label={Text("Habit name")},singleLine=true);OutlinedTextField(target,{target=it.filter(Char::isDigit)},label={Text("Target amount")},keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Number),singleLine=true);Text("Repeat period",color=Muted,fontSize=14.sp);Row(horizontalArrangement=Arrangement.spacedBy(5.dp)){listOf("Daily","Weekly","Monthly").forEach{FilterChip(period==it,{period=it},label={Text(it)})}};OutlinedTextField(unit,{unit=it},label={Text("Unit (times, pages, glasses…)")},singleLine=true)}},confirmButton={TextButton(onClick={if(title.isNotBlank())save(habit.copy(title=title.trim(),target=(target.toIntOrNull()?:1).coerceAtLeast(1),period=period,unit=unit.ifBlank{"times"}))}){Text("Save")}},dismissButton={TextButton(onClick=close){Text("Cancel")}})
 }
 @Composable private fun CommitmentsScreen(items:List<Commitment>,add:(String,String)->Unit,toggle:(Commitment)->Unit,delete:(Commitment)->Unit){
  var show by remember{mutableStateOf(false)}
