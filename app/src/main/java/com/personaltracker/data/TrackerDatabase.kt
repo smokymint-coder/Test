@@ -40,6 +40,7 @@ data class MediaAttachment(@PrimaryKey(autoGenerate=true) val id:Long=0,val owne
 @Dao interface TrackerDao {
  @Query("SELECT * FROM habits ORDER BY createdAt DESC") fun observeHabits():Flow<List<Habit>>
  @Insert suspend fun addHabit(item:Habit)
+ @Update suspend fun updateHabit(item:Habit)
  @Delete suspend fun deleteHabit(item:Habit)
  @Query("SELECT * FROM habit_logs WHERE dayKey=:day") fun observeLogs(day:String):Flow<List<HabitLog>>
  @Query("SELECT * FROM habit_logs ORDER BY dayKey DESC") fun observeAllLogs():Flow<List<HabitLog>>
