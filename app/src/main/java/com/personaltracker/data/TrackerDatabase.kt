@@ -69,6 +69,7 @@ data class MediaAttachment(@PrimaryKey(autoGenerate=true) val id:Long=0,val owne
  @Query("SELECT * FROM nutrition_entries WHERE dayKey=:day ORDER BY createdAt DESC") fun observeNutrition(day:String):Flow<List<NutritionEntry>>
  @Query("SELECT * FROM nutrition_entries ORDER BY dayKey DESC,createdAt DESC") fun observeAllNutrition():Flow<List<NutritionEntry>>
  @Insert suspend fun addNutritionEntry(item:NutritionEntry)
+ @Update suspend fun updateNutritionEntry(item:NutritionEntry)
  @Delete suspend fun deleteNutritionEntry(item:NutritionEntry)
  @Query("SELECT * FROM food_products WHERE name LIKE :query OR brand LIKE :query ORDER BY updatedAt DESC LIMIT 30") suspend fun searchFoodProducts(query:String):List<FoodProduct>
  @Query("SELECT * FROM food_products WHERE barcode=:barcode LIMIT 1") suspend fun getFoodByBarcode(barcode:String):FoodProduct?
