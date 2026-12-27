@@ -10,7 +10,7 @@ data class Habit(@PrimaryKey(autoGenerate=true) val id:Long=0,val title:String,v
 @Entity(tableName="habit_logs",indices=[Index(value=["habitId","dayKey"],unique=true)])
 data class HabitLog(@PrimaryKey(autoGenerate=true) val id:Long=0,val habitId:Long,val dayKey:String,val count:Int=0)
 @Entity(tableName="commitments")
-data class Commitment(@PrimaryKey(autoGenerate=true) val id:Long=0,val title:String,val startedAt:Long=System.currentTimeMillis(),val note:String="",val isActive:Boolean=true)
+data class Commitment(@PrimaryKey(autoGenerate=true) val id:Long=0,val title:String,val startedAt:Long=System.currentTimeMillis(),val note:String="",val isActive:Boolean=true,val pausedAt:Long?=null,val pausedDurationMs:Long=0L)
 @Entity(tableName="tasks")
 data class TrackerTask(@PrimaryKey(autoGenerate=true) val id:Long=0,val title:String,val dueAt:Long?=null,val priority:String="Normal",val isDone:Boolean=false,val createdAt:Long=System.currentTimeMillis())
 @Entity(tableName="notes")
@@ -47,7 +47,8 @@ data class MediaAttachment(@PrimaryKey(autoGenerate=true) val id:Long=0,val owne
  @Insert(onConflict=OnConflictStrategy.REPLACE) suspend fun saveLog(item:HabitLog)
  @Query("SELECT * FROM commitments ORDER BY isActive DESC,startedAt DESC") fun observeCommitments():Flow<List<Commitment>>
  @Insert suspend fun addCommitment(item:Commitment)
- @Query("UPDATE commitments SET isActive=:active WHERE id=:id") suspend fun setCommitmentActive(id:Long,active:Boolean)
+ @Query("UPDATE commitments SET isActive=0,pausedAt=:at WHERE id=:id") suspend fun pauseCommitment(id:Long,at:Long)
+ @Query("UPDATE commitments SET isActive=1,pausedDurationMs=pausedDurationMs+CASE WHEN pausedAt IS NULL THEN 0 ELSE :at-pausedAt END,pausedAt=NULL WHERE id=:id") suspend fun resumeCommitment(id:Long,at:Long)
  @Delete suspend fun deleteCommitment(item:Commitment)
  @Query("SELECT * FROM tasks ORDER BY isDone ASC,dueAt IS NULL,dueAt ASC,createdAt DESC") fun observeTasks():Flow<List<TrackerTask>>
  @Insert suspend fun addTask(item:TrackerTask)
@@ -88,7 +89,7 @@ data class MediaAttachment(@PrimaryKey(autoGenerate=true) val id:Long=0,val owne
  @Delete suspend fun deleteAttachment(item:MediaAttachment)
 }
 
-@Database(entities=[Habit::class,HabitLog::class,Commitment::class,TrackerTask::class,TrackerNote::class,ChecklistItem::class,StepEntry::class,NutritionEntry::class,WorkoutEntry::class,WorkoutExercise::class,DiaryEntry::class,MediaAttachment::class,FoodProduct::class,NutritionGoal::class],version=5,exportSchema=false)
+@Database(entities=[Habit::class,HabitLog::class,Commitment::class,TrackerTask::class,TrackerNote::class,ChecklistItem::class,StepEntry::class,NutritionEntry::class,WorkoutEntry::class,WorkoutExercise::class,DiaryEntry::class,MediaAttachment::class,FoodProduct::class,NutritionGoal::class],version=6,exportSchema=false)
 abstract class TrackerDatabase:RoomDatabase(){
  abstract fun dao():TrackerDao
  companion object {
@@ -127,7 +128,13 @@ abstract class TrackerDatabase:RoomDatabase(){
     db.execSQL("CREATE TABLE IF NOT EXISTS nutrition_goals (id INTEGER NOT NULL PRIMARY KEY, calories REAL NOT NULL, protein REAL NOT NULL, fat REAL NOT NULL, carbs REAL NOT NULL)")
    }
   }
+  private val MIGRATION_5_6=object:Migration(5,6){
+   override fun migrate(db:SupportSQLiteDatabase){
+    db.execSQL("ALTER TABLE commitments ADD COLUMN pausedAt INTEGER")
+    db.execSQL("ALTER TABLE commitments ADD COLUMN pausedDurationMs INTEGER NOT NULL DEFAULT 0")
+   }
+  }
   @Volatile private var instance:TrackerDatabase?=null
-  fun get(context:Context):TrackerDatabase=instance?: synchronized(this){instance?:Room.databaseBuilder(context.applicationContext,TrackerDatabase::class.java,"personal-tracker.db").addMigrations(MIGRATION_1_2,MIGRATION_2_3,MIGRATION_3_4,MIGRATION_4_5).build().also{instance=it}}
+  fun get(context:Context):TrackerDatabase=instance?: synchronized(this){instance?:Room.databaseBuilder(context.applicationContext,TrackerDatabase::class.java,"personal-tracker.db").addMigrations(MIGRATION_1_2,MIGRATION_2_3,MIGRATION_3_4,MIGRATION_4_5,MIGRATION_5_6).build().also{instance=it}}
  }
 }
