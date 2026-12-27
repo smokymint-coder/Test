@@ -33,10 +33,10 @@ private val ScriptFont=FontFamily(Font(R.font.bad_script))
 private val Ink=Color(0xFF51483D); private val Muted=Color(0xFF887C6B); private val Paper=Color(0xFFFAF1E5); private val Violet=Color(0xFFC58E76); private val Mint=Color(0xFFA5A982); private val Coral=Color(0xFFC58E76)
 private val LioraTypography=Typography().run { copy(displayLarge=displayLarge.copy(fontFamily=ScriptFont),displayMedium=displayMedium.copy(fontFamily=ScriptFont),displaySmall=displaySmall.copy(fontFamily=ScriptFont),headlineLarge=headlineLarge.copy(fontFamily=ScriptFont),headlineMedium=headlineMedium.copy(fontFamily=ScriptFont),headlineSmall=headlineSmall.copy(fontFamily=ScriptFont),titleLarge=titleLarge.copy(fontFamily=ScriptFont),titleMedium=titleMedium.copy(fontFamily=ScriptFont),titleSmall=titleSmall.copy(fontFamily=ScriptFont),bodyLarge=bodyLarge.copy(fontFamily=ScriptFont),bodyMedium=bodyMedium.copy(fontFamily=ScriptFont),bodySmall=bodySmall.copy(fontFamily=ScriptFont),labelLarge=labelLarge.copy(fontFamily=ScriptFont),labelMedium=labelMedium.copy(fontFamily=ScriptFont),labelSmall=labelSmall.copy(fontFamily=ScriptFont)) }
 class MainActivity:ComponentActivity(){
- override fun onCreate(savedInstanceState:Bundle?){super.onCreate(savedInstanceState);val dao=TrackerDatabase.get(this).dao();setContent{MaterialTheme(colorScheme=lightColorScheme(primary=Color(0xFFC58E76),onPrimary=Color.White,secondary=Color(0xFFA5A982),onSecondary=Color(0xFF51483D),tertiary=Color(0xFF786B56),background=Paper,surface=Color(0xFFFFFBF5),onSurface=Ink,surfaceVariant=Color(0xFFE8D9C5),onSurfaceVariant=Muted),typography=LioraTypography){TrackerApp(dao)}}}
+ override fun onCreate(savedInstanceState:Bundle?){super.onCreate(savedInstanceState);val dao=TrackerDatabase.get(this).dao();val prefs=getSharedPreferences("liora_settings",MODE_PRIVATE);setContent{var dark by remember{mutableStateOf(prefs.getBoolean("dark_theme",false))};val scheme=if(dark) darkColorScheme(primary=Color(0xFFC58E76),onPrimary=Color(0xFF252A24),secondary=Color(0xFFA5A982),onSecondary=Color(0xFF252A24),tertiary=Color(0xFFC58E76),background=Color(0xFF252A24),surface=Color(0xFF34392F),onSurface=Color(0xFFF4EBDD),surfaceVariant=Color(0xFF41473C),onSurfaceVariant=Color(0xFFD0C5B4)) else lightColorScheme(primary=Color(0xFFC58E76),onPrimary=Color.White,secondary=Color(0xFFA5A982),onSecondary=Color(0xFF51483D),tertiary=Color(0xFF786B56),background=Paper,surface=Color(0xFFFFFBF5),onSurface=Ink,surfaceVariant=Color(0xFFE8D9C5),onSurfaceVariant=Muted);MaterialTheme(colorScheme=scheme,typography=LioraTypography){TrackerApp(dao,dark){dark=it;prefs.edit().putBoolean("dark_theme",it).apply()}}}}
 }
 private enum class Tab(val label:String){Today("Today"),Habits("Habits"),Commitments("Commit"),Tasks("Tasks"),Stats("Stats"),Health("Health"),Diary("Diary"),Calendar("Calendar"),More("More")}
-@Composable private fun TrackerApp(dao:TrackerDao){
+@Composable private fun TrackerApp(dao:TrackerDao,darkMode:Boolean,onDarkMode:(Boolean)->Unit){
  var tab by remember{mutableStateOf(Tab.Today)}
  val habits by dao.observeHabits().collectAsStateWithLifecycle(emptyList())
  val tasks by dao.observeTasks().collectAsStateWithLifecycle(emptyList())
@@ -61,7 +61,7 @@ private enum class Tab(val label:String){Today("Today"),Habits("Habits"),Commitm
     Tab.Health->HealthScreen(steps,nutrition,workouts,day,{count,goal->scope.launch{dao.saveSteps(StepEntry(dayKey=day,count=count,goal=goal))}},{meal->scope.launch{dao.addNutritionEntry(meal)}},{workout,exercises->scope.launch{val id=dao.addWorkout(workout);exercises.forEach{dao.addWorkoutExercise(it.copy(workoutId=id))}}},{entry->scope.launch{dao.deleteNutritionEntry(entry)}},{entry->scope.launch{dao.deleteWorkout(entry)}})
     Tab.Diary->DiaryScreen(day,diaryEntries,{entry->scope.launch{dao.saveDiaryEntry(entry)}})
     Tab.Calendar->CalendarScreen(habits,logs,tasks,commitments,nutrition,workouts,diaryEntries,steps)
-    Tab.More->MoreScreen({tab=Tab.Tasks},{tab=Tab.Commitments},{tab=Tab.Stats},{tab=Tab.Calendar})
+    Tab.More->MoreScreen({tab=Tab.Tasks},{tab=Tab.Commitments},{tab=Tab.Stats},{tab=Tab.Calendar},darkMode,onDarkMode)
    }
   }
  }
@@ -163,8 +163,9 @@ private enum class Tab(val label:String){Today("Today"),Habits("Habits"),Commitm
 private fun elapsed(start:Long):String{val ms=(System.currentTimeMillis()-start).coerceAtLeast(0);val days=ms/86_400_000;val hours=(ms/3_600_000)%24;val mins=(ms/60_000)%60;return "$days days · $hours hours · $mins min"}
 
 
-@Composable private fun MoreScreen(tasks:()->Unit,commitments:()->Unit,stats:()->Unit,calendar:()->Unit){
+@Composable private fun MoreScreen(tasks:()->Unit,commitments:()->Unit,stats:()->Unit,calendar:()->Unit,darkMode:Boolean,onDarkMode:(Boolean)->Unit){
  Column(Modifier.fillMaxSize()){Header("YOUR SPACE","More","Everything else, neatly in one place.")
+  Panel{Row(verticalAlignment=Alignment.CenterVertically){Column(Modifier.weight(1f)){Text("Appearance",color=Ink,fontSize=19.sp);Text(if(darkMode)"Forest Night theme" else "Warm Botanical light theme",color=Muted,fontSize=14.sp)};Switch(checked=darkMode,onCheckedChange=onDarkMode)}}
   listOf("Tasks and notes" to tasks,"Commitments" to commitments,"Calendar" to calendar,"Statistics" to stats).forEach{(label,action)->Panel{Row(Modifier.fillMaxWidth().clickable{action()},verticalAlignment=Alignment.CenterVertically){Text(label,Modifier.weight(1f),color=Ink,fontSize=19.sp);Icon(Icons.Default.ChevronRight,null,tint=Violet)}}}
  }
 }
