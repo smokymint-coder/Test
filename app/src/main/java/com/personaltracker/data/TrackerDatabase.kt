@@ -138,6 +138,7 @@ abstract class TrackerDatabase:RoomDatabase(){
    }
   }
   @Volatile private var instance:TrackerDatabase?=null
+  fun closeForRestore(){synchronized(this){instance?.close();instance=null}}
   fun get(context:Context):TrackerDatabase=instance?: synchronized(this){instance?:Room.databaseBuilder(context.applicationContext,TrackerDatabase::class.java,"personal-tracker.db").addMigrations(MIGRATION_1_2,MIGRATION_2_3,MIGRATION_3_4,MIGRATION_4_5,MIGRATION_5_6).build().also{instance=it}}
  }
 }
