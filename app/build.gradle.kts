@@ -25,6 +25,8 @@ dependencies {
  implementation("androidx.compose.material:material-icons-extended")
  implementation("androidx.room:room-runtime:2.6.1")
  implementation("androidx.room:room-ktx:2.6.1")
+ implementation("com.google.android.gms:play-services-code-scanner:16.1.0")
+ implementation("org.jetbrains.kotlinx:kotlinx-coroutines-play-services:1.9.0")
  ksp("androidx.room:room-compiler:2.6.1")
  debugImplementation("androidx.compose.ui:ui-tooling")
 }
