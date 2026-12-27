@@ -94,6 +94,7 @@ private enum class Tab(val label:String){Today("Today"),Habits("Habits"),Commitm
   val allHabitLogs by dao.observeAllLogs().collectAsStateWithLifecycle(emptyList())
  val scope= rememberCoroutineScope()
  val appContext=LocalContext.current.applicationContext
+ LaunchedEffect(tasks){tasks.filter{!it.isDone&&it.dueAt!=null}.forEach{TaskReminderScheduler.schedule(appContext,it)}}
  fun check(h:Habit){scope.launch{val old=dao.getLog(h.id,day);dao.saveLog(HabitLog(id=old?.id?:0,habitId=h.id,dayKey=day,count=minOf(h.target,(old?.count?:0)+1)))}}
  Scaffold(containerColor=MaterialTheme.colorScheme.background,bottomBar={NavigationBar(containerColor=MaterialTheme.colorScheme.surface,tonalElevation=8.dp){val visible=listOf(Tab.Today,Tab.Habits,Tab.Health,Tab.Diary,Tab.More);val icons=listOf(Icons.Default.Today,Icons.Default.CheckCircle,Icons.Default.Favorite,Icons.Default.MenuBook,Icons.Default.MoreHoriz);visible.forEachIndexed{i,t->NavigationBarItem(selected=tab==t,onClick={tab=t},icon={Icon(icons[i],null)},label={Text(t.label,fontSize=12.sp,maxLines=1,softWrap=false)},colors=NavigationBarItemDefaults.colors(selectedIconColor=Violet,indicatorColor=Violet.copy(alpha=.12f),selectedTextColor=Violet))}}}){p->
   Column(Modifier.fillMaxSize().padding(p)){
