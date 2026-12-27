@@ -83,7 +83,8 @@ data class MediaAttachment(@PrimaryKey(autoGenerate=true) val id:Long=0,val owne
  @Delete suspend fun deleteWorkoutExercise(item:WorkoutExercise)
  @Query("SELECT * FROM diary_entries WHERE dayKey=:day LIMIT 1") fun observeDiaryDay(day:String):Flow<DiaryEntry?>
  @Query("SELECT * FROM diary_entries ORDER BY dayKey DESC") fun observeDiary():Flow<List<DiaryEntry>>
- @Insert(onConflict=OnConflictStrategy.REPLACE) suspend fun saveDiaryEntry(item:DiaryEntry)
+ @Insert(onConflict=OnConflictStrategy.REPLACE) suspend fun saveDiaryEntry(item:DiaryEntry):Long
+ @Query("SELECT media_attachments.* FROM media_attachments INNER JOIN diary_entries ON media_attachments.ownerId=diary_entries.id WHERE media_attachments.ownerType='diary' AND diary_entries.dayKey=:day ORDER BY media_attachments.createdAt") fun observeDiaryAttachments(day:String):Flow<List<MediaAttachment>>
  @Query("SELECT * FROM media_attachments WHERE ownerType=:type AND ownerId=:ownerId ORDER BY createdAt") fun observeAttachments(type:String,ownerId:Long):Flow<List<MediaAttachment>>
  @Insert suspend fun addAttachment(item:MediaAttachment)
  @Delete suspend fun deleteAttachment(item:MediaAttachment)
