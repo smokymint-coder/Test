@@ -52,6 +52,7 @@ data class MediaAttachment(@PrimaryKey(autoGenerate=true) val id:Long=0,val owne
  @Delete suspend fun deleteCommitment(item:Commitment)
  @Query("SELECT * FROM tasks ORDER BY isDone ASC,dueAt IS NULL,dueAt ASC,createdAt DESC") fun observeTasks():Flow<List<TrackerTask>>
  @Insert suspend fun addTask(item:TrackerTask)
+ @Update suspend fun updateTask(item:TrackerTask)
  @Query("UPDATE tasks SET isDone=:done WHERE id=:id") suspend fun setTaskDone(id:Long,done:Boolean)
  @Delete suspend fun deleteTask(item:TrackerTask)
  @Query("SELECT * FROM notes ORDER BY createdAt DESC") fun observeNotes():Flow<List<TrackerNote>>
