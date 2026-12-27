@@ -18,6 +18,9 @@ data class TrackerNote(@PrimaryKey(autoGenerate=true) val id:Long=0,val title:St
 @Entity(tableName="checklist_items",foreignKeys=[ForeignKey(entity=TrackerNote::class,parentColumns=["id"],childColumns=["noteId"],onDelete=ForeignKey.CASCADE)],indices=[Index("noteId")])
 data class ChecklistItem(@PrimaryKey(autoGenerate=true) val id:Long=0,val noteId:Long,val text:String,val isChecked:Boolean=false,val createdAt:Long=System.currentTimeMillis())
 
+@Entity(tableName="step_entries",indices=[Index(value=["dayKey"],unique=true)])
+data class StepEntry(@PrimaryKey(autoGenerate=true) val id:Long=0,val dayKey:String,val count:Int=0,val goal:Int=8000,val updatedAt:Long=System.currentTimeMillis())
+
 @Entity(tableName="nutrition_entries",indices=[Index("dayKey")])
 data class NutritionEntry(@PrimaryKey(autoGenerate=true) val id:Long=0,val dayKey:String,val mealType:String,val title:String,val amountGrams:Double=100.0,val calories:Double=0.0,val protein:Double=0.0,val fat:Double=0.0,val carbs:Double=0.0,val createdAt:Long=System.currentTimeMillis())
 @Entity(tableName="workout_entries",indices=[Index("dayKey")])
@@ -52,6 +55,9 @@ data class MediaAttachment(@PrimaryKey(autoGenerate=true) val id:Long=0,val owne
  @Query("UPDATE checklist_items SET isChecked=:checked WHERE id=:id") suspend fun setChecklistItemChecked(id:Long,checked:Boolean)
  @Delete suspend fun deleteChecklistItem(item:ChecklistItem)
 
+ @Query("SELECT * FROM step_entries WHERE dayKey=:day LIMIT 1") fun observeSteps(day:String):Flow<StepEntry?>
+ @Insert(onConflict=OnConflictStrategy.REPLACE) suspend fun saveSteps(item:StepEntry)
+ @Query("SELECT * FROM step_entries ORDER BY dayKey DESC") fun observeAllSteps():Flow<List<StepEntry>>
  @Query("SELECT * FROM nutrition_entries WHERE dayKey=:day ORDER BY createdAt DESC") fun observeNutrition(day:String):Flow<List<NutritionEntry>>
  @Query("SELECT * FROM nutrition_entries ORDER BY dayKey DESC,createdAt DESC") fun observeAllNutrition():Flow<List<NutritionEntry>>
  @Insert suspend fun addNutritionEntry(item:NutritionEntry)
@@ -71,7 +77,7 @@ data class MediaAttachment(@PrimaryKey(autoGenerate=true) val id:Long=0,val owne
  @Delete suspend fun deleteAttachment(item:MediaAttachment)
 }
 
-@Database(entities=[Habit::class,HabitLog::class,Commitment::class,TrackerTask::class,TrackerNote::class,ChecklistItem::class,NutritionEntry::class,WorkoutEntry::class,WorkoutExercise::class,DiaryEntry::class,MediaAttachment::class],version=3,exportSchema=false)
+@Database(entities=[Habit::class,HabitLog::class,Commitment::class,TrackerTask::class,TrackerNote::class,ChecklistItem::class,StepEntry::class,NutritionEntry::class,WorkoutEntry::class,WorkoutExercise::class,DiaryEntry::class,MediaAttachment::class],version=4,exportSchema=false)
 abstract class TrackerDatabase:RoomDatabase(){
  abstract fun dao():TrackerDao
  companion object {
@@ -96,7 +102,13 @@ abstract class TrackerDatabase:RoomDatabase(){
     db.execSQL("CREATE INDEX IF NOT EXISTS index_media_attachments_ownerType_ownerId ON media_attachments(ownerType,ownerId)")
    }
   }
+  private val MIGRATION_3_4=object:Migration(3,4){
+   override fun migrate(db:SupportSQLiteDatabase){
+    db.execSQL("CREATE TABLE IF NOT EXISTS step_entries (id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, dayKey TEXT NOT NULL, count INTEGER NOT NULL, goal INTEGER NOT NULL, updatedAt INTEGER NOT NULL)")
+    db.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS index_step_entries_dayKey ON step_entries(dayKey)")
+   }
+  }
   @Volatile private var instance:TrackerDatabase?=null
-  fun get(context:Context):TrackerDatabase=instance?: synchronized(this){instance?:Room.databaseBuilder(context.applicationContext,TrackerDatabase::class.java,"personal-tracker.db").addMigrations(MIGRATION_1_2,MIGRATION_2_3).build().also{instance=it}}
+  fun get(context:Context):TrackerDatabase=instance?: synchronized(this){instance?:Room.databaseBuilder(context.applicationContext,TrackerDatabase::class.java,"personal-tracker.db").addMigrations(MIGRATION_1_2,MIGRATION_2_3,MIGRATION_3_4).build().also{instance=it}}
  }
 }
