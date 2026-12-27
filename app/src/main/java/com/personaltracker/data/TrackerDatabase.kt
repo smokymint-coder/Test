@@ -42,6 +42,7 @@ data class MediaAttachment(@PrimaryKey(autoGenerate=true) val id:Long=0,val owne
  @Insert suspend fun addHabit(item:Habit)
  @Delete suspend fun deleteHabit(item:Habit)
  @Query("SELECT * FROM habit_logs WHERE dayKey=:day") fun observeLogs(day:String):Flow<List<HabitLog>>
+ @Query("SELECT * FROM habit_logs ORDER BY dayKey DESC") fun observeAllLogs():Flow<List<HabitLog>>
  @Query("SELECT * FROM habit_logs WHERE habitId=:id AND dayKey=:day LIMIT 1") suspend fun getLog(id:Long,day:String):HabitLog?
  @Insert(onConflict=OnConflictStrategy.REPLACE) suspend fun saveLog(item:HabitLog)
  @Query("SELECT * FROM commitments ORDER BY isActive DESC,startedAt DESC") fun observeCommitments():Flow<List<Commitment>>
