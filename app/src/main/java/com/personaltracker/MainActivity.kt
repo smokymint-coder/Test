@@ -23,6 +23,9 @@ import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.platform.LocalContext
+import com.google.mlkit.vision.codescanner.GmsBarcodeScanning
+import kotlinx.coroutines.tasks.await
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.personaltracker.data.*
 import kotlinx.coroutines.launch
@@ -58,7 +61,7 @@ private enum class Tab(val label:String){Today("Today"),Habits("Habits"),Commitm
     Tab.Commitments->CommitmentsScreen(commitments,{n,note->scope.launch{dao.addCommitment(Commitment(title=n,note=note))}},{c->scope.launch{dao.setCommitmentActive(c.id,!c.isActive)}},{c->scope.launch{dao.deleteCommitment(c)}})
     Tab.Tasks->TasksScreen(tasks,notes,dao,{n,priority->scope.launch{dao.addTask(TrackerTask(title=n,priority=priority))}},{t,d->scope.launch{dao.setTaskDone(t.id,d)}},{t->scope.launch{dao.deleteTask(t)}},{n->scope.launch{dao.addNote(TrackerNote(title=n))}},{n->scope.launch{dao.deleteNote(n)}},{n,text->scope.launch{dao.addChecklistItem(ChecklistItem(noteId=n,text=text))}},{item,checked->scope.launch{dao.setChecklistItemChecked(item.id,checked)}},{item->scope.launch{dao.deleteChecklistItem(item)}})
     Tab.Stats->StatsScreen(habits,logs,tasks,commitments)
-    Tab.Health->HealthScreen(steps,nutrition,workouts,day,{count,goal->scope.launch{dao.saveSteps(StepEntry(dayKey=day,count=count,goal=goal))}},{meal->scope.launch{dao.addNutritionEntry(meal)}},{workout,exercises->scope.launch{val id=dao.addWorkout(workout);exercises.forEach{dao.addWorkoutExercise(it.copy(workoutId=id))}}},{entry->scope.launch{dao.deleteNutritionEntry(entry)}},{entry->scope.launch{dao.deleteWorkout(entry)}})
+    Tab.Health->HealthScreen(steps,nutrition,workouts,day,dao,{count,goal->scope.launch{dao.saveSteps(StepEntry(dayKey=day,count=count,goal=goal))}},{meal->scope.launch{dao.addNutritionEntry(meal)}},{workout,exercises->scope.launch{val id=dao.addWorkout(workout);exercises.forEach{dao.addWorkoutExercise(it.copy(workoutId=id))}}},{entry->scope.launch{dao.deleteNutritionEntry(entry)}},{entry->scope.launch{dao.deleteWorkout(entry)}})
     Tab.Diary->DiaryScreen(day,diaryEntries,{entry->scope.launch{dao.saveDiaryEntry(entry)}})
     Tab.Calendar->CalendarScreen(habits,logs,tasks,commitments,nutrition,workouts,diaryEntries,steps)
     Tab.More->MoreScreen({tab=Tab.Tasks},{tab=Tab.Commitments},{tab=Tab.Stats},{tab=Tab.Calendar},darkMode,onDarkMode)
@@ -169,7 +172,7 @@ private fun elapsed(start:Long):String{val ms=(System.currentTimeMillis()-start)
   listOf("Tasks and notes" to tasks,"Commitments" to commitments,"Calendar" to calendar,"Statistics" to stats).forEach{(label,action)->Panel{Row(Modifier.fillMaxWidth().clickable{action()},verticalAlignment=Alignment.CenterVertically){Text(label,Modifier.weight(1f),color=Ink,fontSize=19.sp);Icon(Icons.Default.ChevronRight,null,tint=Violet)}}}
  }
 }
-@Composable private fun HealthScreen(steps:List<StepEntry>,nutrition:List<NutritionEntry>,workouts:List<WorkoutEntry>,day:String,saveSteps:(Int,Int)->Unit,addMeal:(NutritionEntry)->Unit,addWorkout:(WorkoutEntry,List<WorkoutExercise>)->Unit,deleteMeal:(NutritionEntry)->Unit,deleteWorkout:(WorkoutEntry)->Unit){
+@Composable private fun HealthScreen(steps:List<StepEntry>,nutrition:List<NutritionEntry>,workouts:List<WorkoutEntry>,day:String,dao:TrackerDao,saveSteps:(Int,Int)->Unit,addMeal:(NutritionEntry)->Unit,addWorkout:(WorkoutEntry,List<WorkoutExercise>)->Unit,deleteMeal:(NutritionEntry)->Unit,deleteWorkout:(WorkoutEntry)->Unit){
  var page by remember{mutableStateOf("Steps")};var stepCount by remember{mutableStateOf("")};var goalText by remember{mutableStateOf("8000")}
  val todaySteps=steps.firstOrNull{it.dayKey==day};val meals=nutrition.filter{it.dayKey==day};val todayWorkouts=workouts.filter{it.dayKey==day}
  Column(Modifier.fillMaxSize()){Header("BODY & ENERGY","Health","Steps, food and movement.")
@@ -179,23 +182,76 @@ private fun elapsed(start:Long):String{val ms=(System.currentTimeMillis()-start)
     Panel{Text("Today's steps",color=Muted,fontSize=15.sp);Text((todaySteps?.count?:0).toString(),color=Ink,fontSize=34.sp,fontWeight=FontWeight.Bold);Text("Goal: ${todaySteps?.goal?:8000}",color=Muted,fontSize=15.sp);LinearProgressIndicator(progress={((todaySteps?.count?:0).toFloat()/(todaySteps?.goal?:8000).coerceAtLeast(1)).coerceIn(0f,1f)},modifier=Modifier.fillMaxWidth().padding(vertical=10.dp),color=Mint);OutlinedTextField(stepCount,{stepCount=it.filter(Char::isDigit)},label={Text("Steps counted today")},keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Number),singleLine=true);OutlinedTextField(goalText,{goalText=it.filter(Char::isDigit)},label={Text("Daily goal")},keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Number),singleLine=true);Button(onClick={saveSteps((stepCount.toIntOrNull()?:todaySteps?.count?:0).coerceAtLeast(0),(goalText.toIntOrNull()?:8000).coerceAtLeast(1));stepCount=""}){Text("Save steps")}}
     Panel{Text("Recent days",color=Ink,fontSize=18.sp);steps.sortedByDescending{it.dayKey}.take(14).forEach{Text("${it.dayKey}   ·   ${it.count} / ${it.goal}",color=Muted,fontSize=15.sp)}}
    }
-   "Nutrition"->NutritionContent(meals,day,addMeal,deleteMeal)
+   "Nutrition"->NutritionContent(meals,day,addMeal,deleteMeal,dao)
    else->WorkoutContent(todayWorkouts,day,addWorkout,deleteWorkout)
   }
  }
 }
-@Composable private fun NutritionContent(meals:List<NutritionEntry>,day:String,add:(NutritionEntry)->Unit,delete:(NutritionEntry)->Unit){
- var show by remember{mutableStateOf(false)}
+@Composable private fun NutritionContent(meals:List<NutritionEntry>,day:String,add:(NutritionEntry)->Unit,delete:(NutritionEntry)->Unit,dao:TrackerDao){
+ val context=LocalContext.current
+ val scope= rememberCoroutineScope()
+ val savedGoal by dao.observeNutritionGoal().collectAsStateWithLifecycle(null)
+ val goal=savedGoal?:NutritionGoal()
+ var kcalGoal by remember(savedGoal){mutableStateOf(goal.calories.toInt().toString())}
+ var proteinGoal by remember(savedGoal){mutableStateOf(goal.protein.toInt().toString())}
+ var fatGoal by remember(savedGoal){mutableStateOf(goal.fat.toInt().toString())}
+ var carbsGoal by remember(savedGoal){mutableStateOf(goal.carbs.toInt().toString())}
+ var query by remember{mutableStateOf("")}
+ var usdaKey by remember{mutableStateOf(context.getSharedPreferences("liora_settings",android.content.Context.MODE_PRIVATE).getString("usda_api_key","")?: "")}
+ var results by remember{mutableStateOf<List<FoodProduct>>(emptyList())}
+ var searching by remember{mutableStateOf(false)}
+ var message by remember{mutableStateOf("")}
+ var selected by remember{mutableStateOf<FoodProduct?>(null)}
+ var grams by remember{mutableStateOf("100")}
+ var mealType by remember{mutableStateOf("Breakfast")}
+ var kcalPer100 by remember{mutableStateOf("")}
+ var proteinPer100 by remember{mutableStateOf("")}
+ var fatPer100 by remember{mutableStateOf("")}
+ var carbsPer100 by remember{mutableStateOf("")}
+ var showManual by remember{mutableStateOf(false)}
  val kcal=meals.sumOf{it.calories};val protein=meals.sumOf{it.protein};val fat=meals.sumOf{it.fat};val carbs=meals.sumOf{it.carbs}
- Column(Modifier.fillMaxSize()){Panel{Text("Today's nutrition",color=Muted,fontSize=15.sp);Text("${kcal.toInt()} kcal",color=Ink,fontSize=32.sp,fontWeight=FontWeight.Bold);Text("Protein ${protein.toInt()} g  ·  Fat ${fat.toInt()} g  ·  Carbs ${carbs.toInt()} g",color=Muted,fontSize=15.sp)}
-  Row(Modifier.fillMaxWidth().padding(horizontal=18.dp),verticalAlignment=Alignment.CenterVertically){Text("Meals",Modifier.weight(1f),color=Ink,fontSize=20.sp);Button(onClick={show=true}){Icon(Icons.Default.Add,null);Text(" Add")}}
-  LazyColumn{if(meals.isEmpty())item{Empty("No meals recorded","Add meals to keep a daily KБЖУ record.")};items(meals,key={it.id}){m->Panel{Row(verticalAlignment=Alignment.CenterVertically){Column(Modifier.weight(1f)){Text(m.title,color=Ink,fontSize=18.sp);Text("${m.mealType} · ${m.amountGrams.toInt()} g",color=Muted,fontSize=14.sp);Text("${m.calories.toInt()} kcal · Б ${m.protein.toInt()} · Ж ${m.fat.toInt()} · У ${m.carbs.toInt()}",color=Muted,fontSize=14.sp)};IconButton(onClick={delete(m)}){Icon(Icons.Default.DeleteOutline,null,tint=Muted)}}}}
+ fun chooseFood(food:FoodProduct){selected=food;grams="100";kcalPer100=food.caloriesPer100.toString();proteinPer100=food.proteinPer100.toString();fatPer100=food.fatPer100.toString();carbsPer100=food.carbsPer100.toString()}
+ Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom=24.dp)){
+  Panel{
+   Text("Today's nutrition",color=Muted,fontSize=15.sp)
+   Row(verticalAlignment=Alignment.Bottom){Text(kcal.toInt().toString(),color=Ink,fontSize=34.sp,fontWeight=FontWeight.Bold);Text(" / ${goal.calories.toInt()} kcal",color=Muted,fontSize=16.sp,modifier=Modifier.padding(bottom=5.dp))}
+   LinearProgressIndicator(progress={(kcal/goal.calories.coerceAtLeast(1.0)).toFloat().coerceIn(0f,1f)},modifier=Modifier.fillMaxWidth().height(9.dp),color=Violet,trackColor=MaterialTheme.colorScheme.surfaceVariant)
+   Text("${(goal.calories-kcal).toInt().coerceAtLeast(0)} kcal remaining",color=Muted,fontSize=14.sp,modifier=Modifier.padding(top=6.dp))
   }
+  Panel{
+   Text("Daily macros",color=Ink,fontSize=19.sp,fontWeight=FontWeight.Bold)
+   MacroProgress("Protein",protein,goal.protein,"g",Mint)
+   MacroProgress("Fat",fat,goal.fat,"g",Violet)
+   MacroProgress("Carbs",carbs,goal.carbs,"g",Color(0xFFB99A65))
+  }
+  Panel{
+   Text("Your daily goals",color=Ink,fontSize=18.sp,fontWeight=FontWeight.Bold)
+   Text("Set your calorie and macro targets.",color=Muted,fontSize=14.sp)
+   Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){OutlinedTextField(kcalGoal,{kcalGoal=it.filter{c->c.isDigit()}},modifier=Modifier.weight(1f),label={Text("kcal")},keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Number),singleLine=true);OutlinedTextField(proteinGoal,{proteinGoal=it.filter{c->c.isDigit()}},modifier=Modifier.weight(1f),label={Text("Protein g")},keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Number),singleLine=true)}
+   Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){OutlinedTextField(fatGoal,{fatGoal=it.filter{c->c.isDigit()}},modifier=Modifier.weight(1f),label={Text("Fat g")},keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Number),singleLine=true);OutlinedTextField(carbsGoal,{carbsGoal=it.filter{c->c.isDigit()}},modifier=Modifier.weight(1f),label={Text("Carbs g")},keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Number),singleLine=true)}
+   Button(onClick={scope.launch{dao.saveNutritionGoal(NutritionGoal(calories=(kcalGoal.toDoubleOrNull()?:2000.0).coerceAtLeast(1.0),protein=(proteinGoal.toDoubleOrNull()?:120.0).coerceAtLeast(1.0),fat=(fatGoal.toDoubleOrNull()?:70.0).coerceAtLeast(1.0),carbs=(carbsGoal.toDoubleOrNull()?:220.0).coerceAtLeast(1.0)))}}){Text("Save daily goals")}
+  }
+  Panel{
+   Text("Find a product",color=Ink,fontSize=19.sp,fontWeight=FontWeight.Bold)
+   OutlinedTextField(query,{query=it},modifier=Modifier.fillMaxWidth(),label={Text("Product name or barcode")},singleLine=true)
+   Row(horizontalArrangement=Arrangement.spacedBy(8.dp),verticalAlignment=Alignment.CenterVertically){
+    Button(onClick={if(query.isNotBlank()){scope.launch{searching=true;message="";results=FoodCatalogRepository.search(query,usdaKey,dao);searching=false;if(results.isEmpty())message="Nothing found. Try another name or add it manually."}}},enabled=!searching&&query.isNotBlank(),modifier=Modifier.weight(1f)){Text(if(searching)"Searching…" else "Search")}
+    OutlinedButton(onClick={showManual=true}){Text("Add manually")}
+   }
+   OutlinedTextField(usdaKey,{usdaKey=it;context.getSharedPreferences("liora_settings",android.content.Context.MODE_PRIVATE).edit().putString("usda_api_key",it).apply()},modifier=Modifier.fillMaxWidth(),label={Text("USDA API key (optional)")},singleLine=true)
+   Text("Open Food Facts works without a key. USDA is added when you enter your own key.",color=Muted,fontSize=13.sp)
+   Row(verticalAlignment=Alignment.CenterVertically){TextButton(onClick={scope.launch{runCatching{GmsBarcodeScanning.getClient(context).startScan().await()?.rawValue}.onSuccess{code->if(!code.isNullOrBlank()){query=code;searching=true;val food=FoodCatalogRepository.byBarcode(code,dao);if(food!=null)chooseFood(food) else message="No product with this barcode was found.";searching=false}}.onFailure{message="Barcode scanner unavailable. You can enter the barcode above."}}}){Icon(Icons.Default.QrCodeScanner,null);Text(" Scan barcode")}}
+   if(message.isNotBlank())Text(message,color=Muted,fontSize=14.sp)
+   results.forEach{food->Row(Modifier.fillMaxWidth().clickable{chooseFood(food)}.padding(vertical=8.dp),verticalAlignment=Alignment.CenterVertically){Column(Modifier.weight(1f)){Text(food.name,color=Ink,fontSize=16.sp,fontWeight=FontWeight.SemiBold);Text(listOf(food.brand,food.source).filter{it.isNotBlank()}.joinToString(" · "),color=Muted,fontSize=12.sp);Text("${food.caloriesPer100.toInt()} kcal · Б ${food.proteinPer100.toInt()} · Ж ${food.fatPer100.toInt()} · У ${food.carbsPer100.toInt()} на 100 г",color=Muted,fontSize=13.sp)};Icon(Icons.Default.AddCircleOutline,null,tint=Violet)}}
+  }
+  Row(Modifier.fillMaxWidth().padding(horizontal=20.dp),verticalAlignment=Alignment.CenterVertically){Text("Today's meals",Modifier.weight(1f),color=Ink,fontSize=20.sp,fontWeight=FontWeight.Bold)}
+  if(meals.isEmpty())Empty("No meals recorded","Search for a product, scan its barcode or add your own food.")
+  meals.forEach{m->Panel{Row(verticalAlignment=Alignment.CenterVertically){Column(Modifier.weight(1f)){Text(m.title,color=Ink,fontSize=18.sp);Text("${m.mealType} · ${m.amountGrams.toInt()} g",color=Muted,fontSize=14.sp);Text("${m.calories.toInt()} kcal · Б ${m.protein.toInt()} · Ж ${m.fat.toInt()} · У ${m.carbs.toInt()}",color=Muted,fontSize=14.sp)};IconButton(onClick={delete(m)}){Icon(Icons.Default.DeleteOutline,null,tint=Muted)}}}}
  }
- if(show){var title by remember{mutableStateOf("")};var meal by remember{mutableStateOf("Breakfast")};var grams by remember{mutableStateOf("100")};var kcalText by remember{mutableStateOf("")};var p by remember{mutableStateOf("")};var f by remember{mutableStateOf("")};var c by remember{mutableStateOf("")}
-  AlertDialog(onDismissRequest={show=false},title={Text("Add meal")},text={Column(Modifier.verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(6.dp)){OutlinedTextField(title,{title=it},label={Text("Product or dish")});Row(horizontalArrangement=Arrangement.spacedBy(4.dp)){listOf("Breakfast","Lunch","Dinner","Snack").forEach{FilterChip(meal==it,{meal=it},label={Text(it)})}};listOf("Amount, g" to grams,"Calories" to kcalText,"Protein, g" to p,"Fat, g" to f,"Carbs, g" to c).forEach{(label,value)->OutlinedTextField(value,{v->when(label){"Amount, g"->grams=v;"Calories"->kcalText=v;"Protein, g"->p=v;"Fat, g"->f=v;else->c=v}},label={Text(label)},keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Decimal),singleLine=true)} }},confirmButton={TextButton(onClick={if(title.isNotBlank()){add(NutritionEntry(dayKey=day,mealType=meal,title=title,amountGrams=grams.toDoubleOrNull()?:100.0,calories=kcalText.toDoubleOrNull()?:0.0,protein=p.toDoubleOrNull()?:0.0,fat=f.toDoubleOrNull()?:0.0,carbs=c.toDoubleOrNull()?:0.0));show=false}}){Text("Save")}},dismissButton={TextButton(onClick={show=false}){Text("Cancel")}})
- }
+ if(selected!=null){val food=selected!!;AlertDialog(onDismissRequest={selected=null},title={Text(food.name)},text={Column(Modifier.verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(6.dp)){Text("Nutrition per 100 g — you can correct the values.",color=Muted,fontSize=13.sp);OutlinedTextField(grams,{grams=it},label={Text("Serving weight, g")},keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Decimal));Row(horizontalArrangement=Arrangement.spacedBy(6.dp)){FilterChip(mealType=="Breakfast",{mealType="Breakfast"},label={Text("Breakfast")});FilterChip(mealType=="Lunch",{mealType="Lunch"},label={Text("Lunch")})};Row(horizontalArrangement=Arrangement.spacedBy(6.dp)){FilterChip(mealType=="Dinner",{mealType="Dinner"},label={Text("Dinner")});FilterChip(mealType=="Snack",{mealType="Snack"},label={Text("Snack")})};listOf("Calories kcal" to kcalPer100,"Protein g" to proteinPer100,"Fat g" to fatPer100,"Carbs g" to carbsPer100).forEach{(label,value)->OutlinedTextField(value,{v->when(label){"Calories kcal"->kcalPer100=v;"Protein g"->proteinPer100=v;"Fat g"->fatPer100=v;else->carbsPer100=v}},label={Text("$label per 100 g")},keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Decimal),singleLine=true)};val amount=(grams.toDoubleOrNull()?:0.0).coerceAtLeast(0.0);Text("For this portion: ${((kcalPer100.toDoubleOrNull()?:0.0)*amount/100).toInt()} kcal · Б ${((proteinPer100.toDoubleOrNull()?:0.0)*amount/100).toInt()} · Ж ${((fatPer100.toDoubleOrNull()?:0.0)*amount/100).toInt()} · У ${((carbsPer100.toDoubleOrNull()?:0.0)*amount/100).toInt()}",color=Ink,fontWeight=FontWeight.SemiBold)}},confirmButton={TextButton(onClick={val amount=(grams.toDoubleOrNull()?:100.0).coerceAtLeast(0.1);val kcal100=kcalPer100.toDoubleOrNull()?:0.0;val p100=proteinPer100.toDoubleOrNull()?:0.0;val f100=fatPer100.toDoubleOrNull()?:0.0;val c100=carbsPer100.toDoubleOrNull()?:0.0;scope.launch{dao.upsertFoodProduct(food.copy(caloriesPer100=kcal100,proteinPer100=p100,fatPer100=f100,carbsPer100=c100,source=food.source.ifBlank{"Custom"}));add(NutritionEntry(dayKey=day,mealType=mealType,title=food.name,amountGrams=amount,calories=kcal100*amount/100,protein=p100*amount/100,fat=f100*amount/100,carbs=c100*amount/100))};selected=null}){Text("Add to diary")}},dismissButton={TextButton(onClick={selected=null}){Text("Cancel")}})}
+ if(showManual){var name by remember{mutableStateOf("")};var kcalText by remember{mutableStateOf("")};var pText by remember{mutableStateOf("")};var fText by remember{mutableStateOf("")};var cText by remember{mutableStateOf("")};AlertDialog(onDismissRequest={showManual=false},title={Text("Create your food")},text={Column(Modifier.verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(6.dp)){OutlinedTextField(name,{name=it},label={Text("Product name")});listOf("Calories" to kcalText,"Protein" to pText,"Fat" to fText,"Carbs" to cText).forEach{(label,value)->OutlinedTextField(value,{v->when(label){"Calories"->kcalText=v;"Protein"->pText=v;"Fat"->fText=v;else->cText=v}},label={Text("$label per 100 g")},keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Decimal))}}},confirmButton={TextButton(onClick={if(name.isNotBlank()){val item=FoodProduct(name=name,caloriesPer100=kcalText.toDoubleOrNull()?:0.0,proteinPer100=pText.toDoubleOrNull()?:0.0,fatPer100=fText.toDoubleOrNull()?:0.0,carbsPer100=cText.toDoubleOrNull()?:0.0,source="Custom");scope.launch{dao.upsertFoodProduct(item)};chooseFood(item);showManual=false}}){Text("Save food")}},dismissButton={TextButton(onClick={showManual=false}){Text("Cancel")}})}
 }
+@Composable private fun MacroProgress(label:String,value:Double,target:Double,unit:String,tint:Color){Column(Modifier.fillMaxWidth().padding(top=10.dp)){Row(verticalAlignment=Alignment.CenterVertically){Text(label,Modifier.weight(1f),color=Ink,fontSize=16.sp,fontWeight=FontWeight.SemiBold);Text("${value.toInt()} / ${target.toInt()} $unit",color=Muted,fontSize=14.sp)};LinearProgressIndicator(progress={(value/target.coerceAtLeast(1.0)).toFloat().coerceIn(0f,1f)},modifier=Modifier.fillMaxWidth().height(7.dp),color=tint,trackColor=MaterialTheme.colorScheme.surfaceVariant);Text("${(target-value).toInt().coerceAtLeast(0)} $unit remaining",color=Muted,fontSize=12.sp,modifier=Modifier.align(Alignment.End))}}
 @Composable private fun WorkoutContent(items:List<WorkoutEntry>,day:String,add:(WorkoutEntry,List<WorkoutExercise>)->Unit,delete:(WorkoutEntry)->Unit){
  var show by remember{mutableStateOf(false)}
  Column(Modifier.fillMaxSize()){Row(Modifier.fillMaxWidth().padding(horizontal=18.dp),verticalAlignment=Alignment.CenterVertically){Text("Today's workouts",Modifier.weight(1f),color=Ink,fontSize=20.sp);Button(onClick={show=true}){Icon(Icons.Default.Add,null);Text(" Add")}}
