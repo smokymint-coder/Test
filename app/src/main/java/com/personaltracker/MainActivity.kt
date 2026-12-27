@@ -243,11 +243,47 @@ private fun elapsed(start:Long,pausedDuration:Long=0L,pausedAt:Long?=null,active
 
 
 @Composable private fun MoreScreen(tasks:()->Unit,commitments:()->Unit,stats:()->Unit,calendar:()->Unit,darkMode:Boolean,onDarkMode:(Boolean)->Unit){
- Column(Modifier.fillMaxSize()){Header("YOUR SPACE","More","Everything else, neatly in one place.")
+ val context=LocalContext.current
+ val scope=rememberCoroutineScope()
+ val activity=context as? Activity
+ val exportLauncher=rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")){uri->
+  if(uri!=null)scope.launch{
+   runCatching{
+    val database=TrackerDatabase.get(context)
+    database.openHelper.writableDatabase.execSQL("PRAGMA wal_checkpoint(FULL)")
+    val source=context.getDatabasePath("personal-tracker.db")
+    context.contentResolver.openOutputStream(uri)?.use{out->source.inputStream().use{input->input.copyTo(out)}}?:error("Could not open backup destination")
+   }.onSuccess{Toast.makeText(context,"Liora database backup saved",Toast.LENGTH_LONG).show()}
+    .onFailure{Toast.makeText(context,"Backup failed: ${it.message}",Toast.LENGTH_LONG).show()}
+  }
+ }
+ val importLauncher=rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()){uri->
+  if(uri!=null)scope.launch{
+   val result=runCatching{
+    val temp=java.io.File(context.cacheDir,"liora-restore.tmp")
+    context.contentResolver.openInputStream(uri)?.use{input->temp.outputStream().use{input.copyTo(it)}}?:error("Could not read selected backup")
+    val header=temp.inputStream().use{input->ByteArray(16).also{input.read(it)}}
+    if(!header.contentEquals("SQLite format 3\u0000".toByteArray(Charsets.US_ASCII)))error("This file is not a valid Liora database backup")
+    TrackerDatabase.closeForRestore()
+    val target=context.getDatabasePath("personal-tracker.db")
+    java.io.File(target.path+"-wal").delete()
+    java.io.File(target.path+"-shm").delete()
+    temp.copyTo(target,overwrite=true)
+    temp.delete()
+   }
+   withContext(Dispatchers.Main){
+    result.onSuccess{Toast.makeText(context,"Backup restored. Reopening Liora…",Toast.LENGTH_LONG).show();activity?.recreate()}
+     .onFailure{Toast.makeText(context,"Restore failed: ${it.message}",Toast.LENGTH_LONG).show()}
+   }
+  }
+ }
+ Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())){Header("YOUR SPACE","More","Everything else, neatly in one place.")
   Panel{Row(verticalAlignment=Alignment.CenterVertically){Column(Modifier.weight(1f)){Text("Appearance",color=Ink,fontSize=19.sp);Text(if(darkMode)"Forest Night theme" else "Warm Botanical light theme",color=Muted,fontSize=14.sp)};Switch(checked=darkMode,onCheckedChange=onDarkMode)}}
   listOf("Tasks and notes" to tasks,"Commitments" to commitments,"Calendar" to calendar,"Statistics" to stats).forEach{(label,action)->Panel{Row(Modifier.fillMaxWidth().clickable{action()},verticalAlignment=Alignment.CenterVertically){Text(label,Modifier.weight(1f),color=Ink,fontSize=19.sp);Icon(Icons.Default.ChevronRight,null,tint=Violet)}}}
+  Panel{Text("Backup & restore",color=Ink,fontSize=19.sp,fontWeight=FontWeight.Bold);Text("Save or restore your local Liora database. Keep backup files somewhere safe.",color=Muted,fontSize=14.sp);Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){Button(onClick={exportLauncher.launch("liora-backup.db")},modifier=Modifier.weight(1f)){Icon(Icons.Default.SaveAlt,null);Text(" Backup")};OutlinedButton(onClick={importLauncher.launch(arrayOf("application/octet-stream","application/x-sqlite3","*/*"))},modifier=Modifier.weight(1f)){Icon(Icons.Default.Restore,null);Text(" Restore")}};Text("Note: photo files stored outside the database are not bundled in this database backup.",color=Muted,fontSize=12.sp)}
  }
 }
+
 @Composable private fun HealthScreen(steps:List<StepEntry>,nutrition:List<NutritionEntry>,workouts:List<WorkoutEntry>,day:String,dao:TrackerDao,saveSteps:(Int,Int)->Unit,addMeal:(NutritionEntry)->Unit,addWorkout:(WorkoutEntry,List<WorkoutExercise>,List<Uri>)->Unit,deleteMeal:(NutritionEntry)->Unit,deleteWorkout:(WorkoutEntry)->Unit){
  var page by remember{mutableStateOf("Steps")};var stepCount by remember{mutableStateOf("")};var goalText by remember{mutableStateOf("8000")}
  val todaySteps=steps.firstOrNull{it.dayKey==day};val meals=nutrition.filter{it.dayKey==day};val todayWorkouts=workouts.filter{it.dayKey==day}
