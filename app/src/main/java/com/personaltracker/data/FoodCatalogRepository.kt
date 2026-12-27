@@ -49,8 +49,9 @@ object FoodCatalogRepository {
         val combined = (offline + local + remote).distinctBy {
             if (it.barcode.isNotBlank()) "barcode:${it.barcode}" else "${it.name.lowercase(Locale.ROOT)}:${it.source}"
         }.sortedWith(
-            compareBy<FoodProduct> { if (it.brand.isBlank()) 0 else 1 }
+            compareBy<FoodProduct> { if (isRawOrGeneric(it)) 0 else 1 }
                 .thenBy { if (isEnergyMismatch(it)) 1 else 0 }
+                .thenBy { if (it.brand.isBlank()) 0 else 1 }
                 .thenBy { if (it.source.contains("Liora", true)) 0 else 1 }
         ).take(30)
         combined.forEach { runCatching { dao.upsertFoodProduct(it) } }
@@ -112,6 +113,13 @@ object FoodCatalogRepository {
             fatPer100 = fat, carbsPer100 = carbs, source = "Open Food Facts")
     }
     
+    private fun isRawOrGeneric(food: FoodProduct): Boolean {
+        val name = food.name.lowercase(Locale.ROOT)
+        val source = food.source.lowercase(Locale.ROOT)
+        return name.contains("raw") || name.contains("fresh") || name.contains("свеж") ||
+            (source.contains("liora") && food.brand.isBlank())
+    }
+
     private fun isEnergyMismatch(food: FoodProduct): Boolean {
         val macroKcal = food.proteinPer100 * 4.0 + food.carbsPer100 * 4.0 + food.fatPer100 * 9.0
         if (!macroKcal.isFinite() || !food.caloriesPer100.isFinite() || food.caloriesPer100 <= 0.0) return true
