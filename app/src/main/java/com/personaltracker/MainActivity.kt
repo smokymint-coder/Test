@@ -211,42 +211,47 @@ private enum class Tab(val label:String){Today("Today"),Habits("Habits"),Commitm
  if(show){var title by remember{mutableStateOf("")};AlertDialog(onDismissRequest={show=false},title={Text("New checklist")},text={OutlinedTextField(title,{title=it},label={Text("List name")},singleLine=true)},confirmButton={TextButton(onClick={if(title.isNotBlank()){addNote(title.trim());show=false}}){Text("Create")}},dismissButton={TextButton(onClick={show=false}){Text("Cancel")}})}
 }
 @Composable private fun StatsScreen(habits:List<Habit>,logs:List<HabitLog>,tasks:List<TrackerTask>,commitments:List<Commitment>,nutrition:List<NutritionEntry>,workouts:List<WorkoutEntry>,steps:List<StepEntry>){
+ var period by remember{mutableStateOf("Week")}
+ val dayCount=if(period=="Month")30 else 7
  val formatter=remember{SimpleDateFormat("yyyy-MM-dd",Locale.US)}
- val week=remember{(6 downTo 0).map{offset->formatter.format(Calendar.getInstance().apply{add(Calendar.DAY_OF_YEAR,-offset)}.time)}}
- val weekMeals=nutrition.filter{it.dayKey in week}
- val weekWorkouts=workouts.filter{it.dayKey in week}
- val weekSteps=steps.filter{it.dayKey in week}
- val totalKcal=weekMeals.sumOf{it.calories}
- val totalProtein=weekMeals.sumOf{it.protein}
- val totalFat=weekMeals.sumOf{it.fat}
- val totalCarbs=weekMeals.sumOf{it.carbs}
- val maxSteps=(weekSteps.maxOfOrNull{it.count}?:1).coerceAtLeast(1)
- Column(Modifier.fillMaxSize()){
-  Header("YOUR PROGRESS","Statistics","A simple overview of your last seven days.")
+ val days=remember(period){(dayCount-1 downTo 0).map{offset->formatter.format(Calendar.getInstance().apply{add(Calendar.DAY_OF_YEAR,-offset)}.time)}}
+ val periodMeals=nutrition.filter{it.dayKey in days}
+ val periodWorkouts=workouts.filter{it.dayKey in days}
+ val periodSteps=steps.filter{it.dayKey in days}
+ val periodLogs=logs.filter{it.dayKey in days}
+ val totalKcal=periodMeals.sumOf{it.calories}
+ val totalProtein=periodMeals.sumOf{it.protein}
+ val totalFat=periodMeals.sumOf{it.fat}
+ val totalCarbs=periodMeals.sumOf{it.carbs}
+ val maxSteps=(periodSteps.maxOfOrNull{it.count}?:1).coerceAtLeast(1)
+ Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())){
+  Header("YOUR PROGRESS","Statistics","A clear overview of your recent activity.")
+  Row(Modifier.fillMaxWidth().padding(horizontal=18.dp),horizontalArrangement=Arrangement.spacedBy(8.dp)){FilterChip(period=="Week",{period="Week"},label={Text("7 days")});FilterChip(period=="Month",{period="Month"},label={Text("30 days")})}
   Panel{
    Text("Habits created",color=Muted,fontSize=14.sp);Text(habits.size.toString(),color=Ink,fontSize=30.sp,fontWeight=FontWeight.Bold)
    HorizontalDivider(color=Paper,modifier=Modifier.padding(vertical=10.dp))
-   Text("Habit completions this week",color=Muted,fontSize=14.sp);Text(logs.sumOf{it.count}.toString(),color=Mint,fontSize=28.sp,fontWeight=FontWeight.Bold)
+   Text("Habit completions · ${dayCount} days",color=Muted,fontSize=14.sp);Text(periodLogs.sumOf{it.count}.toString(),color=Mint,fontSize=28.sp,fontWeight=FontWeight.Bold)
   }
   Panel{
    Text("Tasks completed",color=Muted,fontSize=14.sp);Text("${tasks.count{it.isDone}} / ${tasks.size}",color=Ink,fontSize=25.sp,fontWeight=FontWeight.Bold)
    LinearProgressIndicator(progress={if(tasks.isEmpty())0f else tasks.count{it.isDone}.toFloat()/tasks.size},modifier=Modifier.fillMaxWidth().padding(top=9.dp),color=Mint)
   }
   Panel{
-   Text("Nutrition · 7 days",color=Ink,fontSize=19.sp,fontWeight=FontWeight.Bold)
+   Text("Nutrition · ${dayCount} days",color=Ink,fontSize=19.sp,fontWeight=FontWeight.Bold)
    Text("${totalKcal.toInt()} kcal",color=Violet,fontSize=27.sp,fontWeight=FontWeight.Bold)
    Text("Protein ${totalProtein.toInt()} g  ·  Fat ${totalFat.toInt()} g  ·  Carbs ${totalCarbs.toInt()} g",color=Muted,fontSize=14.sp)
-   Text("Average ${(totalKcal/7).toInt()} kcal per day",color=Muted,fontSize=13.sp)
+   Text("Average ${(totalKcal/dayCount).toInt()} kcal per day",color=Muted,fontSize=13.sp)
   }
   Panel{
-   Text("Movement · 7 days",color=Ink,fontSize=19.sp,fontWeight=FontWeight.Bold)
-   Text("${weekWorkouts.size} workouts · ${weekWorkouts.sumOf{it.durationMinutes}} min",color=Violet,fontSize=22.sp,fontWeight=FontWeight.Bold)
+   Text("Movement · ${dayCount} days",color=Ink,fontSize=19.sp,fontWeight=FontWeight.Bold)
+   Text("${periodWorkouts.size} workouts · ${periodWorkouts.sumOf{it.durationMinutes}} min",color=Violet,fontSize=22.sp,fontWeight=FontWeight.Bold)
    Text("Steps by day",color=Muted,fontSize=14.sp,modifier=Modifier.padding(top=8.dp))
-   week.forEach{dayKey->val count=weekSteps.firstOrNull{it.dayKey==dayKey}?.count?:0;Row(verticalAlignment=Alignment.CenterVertically,modifier=Modifier.padding(vertical=3.dp)){Text(dayKey.takeLast(5),Modifier.width(48.dp),color=Muted,fontSize=12.sp);LinearProgressIndicator(progress={(count.toFloat()/maxSteps).coerceIn(0f,1f)},modifier=Modifier.weight(1f).height(7.dp),color=Mint);Text(count.toString(),Modifier.width(55.dp),color=Muted,fontSize=12.sp)}}
+   days.forEach{dayKey->val count=periodSteps.firstOrNull{it.dayKey==dayKey}?.count?:0;Row(verticalAlignment=Alignment.CenterVertically,modifier=Modifier.padding(vertical=3.dp)){Text(dayKey.takeLast(5),Modifier.width(48.dp),color=Muted,fontSize=12.sp);LinearProgressIndicator(progress={(count.toFloat()/maxSteps).coerceIn(0f,1f)},modifier=Modifier.weight(1f).height(7.dp),color=Mint);Text(count.toString(),Modifier.width(55.dp),color=Muted,fontSize=12.sp)}}
   }
   Panel{Text("Commitments",color=Ink,fontSize=19.sp,fontWeight=FontWeight.Bold);Text("${commitments.count{it.isActive}} active",color=Violet,fontSize=25.sp,fontWeight=FontWeight.Bold);Text("${commitments.size} total tracked",color=Muted,fontSize=14.sp)}
  }
 }
+
 
 private fun elapsed(start:Long,pausedDuration:Long=0L,pausedAt:Long?=null,active:Boolean=true,now:Long=System.currentTimeMillis()):String{val effectiveEnd=if(active)now else (pausedAt?:now);val ms=(effectiveEnd-start-pausedDuration).coerceAtLeast(0);val days=ms/86_400_000;val hours=(ms/3_600_000)%24;val mins=(ms/60_000)%60;return "$days days · $hours hours · $mins min"}
 
