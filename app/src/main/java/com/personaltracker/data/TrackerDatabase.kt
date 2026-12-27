@@ -13,11 +13,21 @@ data class HabitLog(@PrimaryKey(autoGenerate=true) val id:Long=0,val habitId:Lon
 data class Commitment(@PrimaryKey(autoGenerate=true) val id:Long=0,val title:String,val startedAt:Long=System.currentTimeMillis(),val note:String="",val isActive:Boolean=true)
 @Entity(tableName="tasks")
 data class TrackerTask(@PrimaryKey(autoGenerate=true) val id:Long=0,val title:String,val dueAt:Long?=null,val priority:String="Normal",val isDone:Boolean=false,val createdAt:Long=System.currentTimeMillis())
-
 @Entity(tableName="notes")
 data class TrackerNote(@PrimaryKey(autoGenerate=true) val id:Long=0,val title:String,val createdAt:Long=System.currentTimeMillis())
 @Entity(tableName="checklist_items",foreignKeys=[ForeignKey(entity=TrackerNote::class,parentColumns=["id"],childColumns=["noteId"],onDelete=ForeignKey.CASCADE)],indices=[Index("noteId")])
 data class ChecklistItem(@PrimaryKey(autoGenerate=true) val id:Long=0,val noteId:Long,val text:String,val isChecked:Boolean=false,val createdAt:Long=System.currentTimeMillis())
+
+@Entity(tableName="nutrition_entries",indices=[Index("dayKey")])
+data class NutritionEntry(@PrimaryKey(autoGenerate=true) val id:Long=0,val dayKey:String,val mealType:String,val title:String,val amountGrams:Double=100.0,val calories:Double=0.0,val protein:Double=0.0,val fat:Double=0.0,val carbs:Double=0.0,val createdAt:Long=System.currentTimeMillis())
+@Entity(tableName="workout_entries",indices=[Index("dayKey")])
+data class WorkoutEntry(@PrimaryKey(autoGenerate=true) val id:Long=0,val dayKey:String,val title:String,val workoutType:String,val mode:String="quick",val durationMinutes:Int=0,val caloriesBurned:Int=0,val notes:String="",val createdAt:Long=System.currentTimeMillis())
+@Entity(tableName="workout_exercises",foreignKeys=[ForeignKey(entity=WorkoutEntry::class,parentColumns=["id"],childColumns=["workoutId"],onDelete=ForeignKey.CASCADE)],indices=[Index("workoutId")])
+data class WorkoutExercise(@PrimaryKey(autoGenerate=true) val id:Long=0,val workoutId:Long,val name:String,val sets:Int=0,val reps:Int=0,val weightKg:Double=0.0,val distanceKm:Double=0.0,val cardioMinutes:Int=0,val sortOrder:Int=0)
+@Entity(tableName="diary_entries",indices=[Index(value=["dayKey"],unique=true)])
+data class DiaryEntry(@PrimaryKey(autoGenerate=true) val id:Long=0,val dayKey:String,val title:String="",val body:String="",val mood:String="",val createdAt:Long=System.currentTimeMillis(),val updatedAt:Long=System.currentTimeMillis())
+@Entity(tableName="media_attachments",indices=[Index(value=["ownerType","ownerId"])])
+data class MediaAttachment(@PrimaryKey(autoGenerate=true) val id:Long=0,val ownerType:String,val ownerId:Long,val uri:String,val createdAt:Long=System.currentTimeMillis())
 
 @Dao interface TrackerDao {
  @Query("SELECT * FROM habits ORDER BY createdAt DESC") fun observeHabits():Flow<List<Habit>>
@@ -41,8 +51,27 @@ data class ChecklistItem(@PrimaryKey(autoGenerate=true) val id:Long=0,val noteId
  @Insert suspend fun addChecklistItem(item:ChecklistItem)
  @Query("UPDATE checklist_items SET isChecked=:checked WHERE id=:id") suspend fun setChecklistItemChecked(id:Long,checked:Boolean)
  @Delete suspend fun deleteChecklistItem(item:ChecklistItem)
+
+ @Query("SELECT * FROM nutrition_entries WHERE dayKey=:day ORDER BY createdAt DESC") fun observeNutrition(day:String):Flow<List<NutritionEntry>>
+ @Query("SELECT * FROM nutrition_entries ORDER BY dayKey DESC,createdAt DESC") fun observeAllNutrition():Flow<List<NutritionEntry>>
+ @Insert suspend fun addNutritionEntry(item:NutritionEntry)
+ @Delete suspend fun deleteNutritionEntry(item:NutritionEntry)
+ @Query("SELECT * FROM workout_entries ORDER BY dayKey DESC,createdAt DESC") fun observeWorkouts():Flow<List<WorkoutEntry>>
+ @Query("SELECT * FROM workout_entries WHERE dayKey=:day ORDER BY createdAt DESC") fun observeWorkouts(day:String):Flow<List<WorkoutEntry>>
+ @Insert suspend fun addWorkout(item:WorkoutEntry):Long
+ @Delete suspend fun deleteWorkout(item:WorkoutEntry)
+ @Query("SELECT * FROM workout_exercises WHERE workoutId=:workoutId ORDER BY sortOrder,id") fun observeExercises(workoutId:Long):Flow<List<WorkoutExercise>>
+ @Insert suspend fun addWorkoutExercise(item:WorkoutExercise)
+ @Delete suspend fun deleteWorkoutExercise(item:WorkoutExercise)
+ @Query("SELECT * FROM diary_entries WHERE dayKey=:day LIMIT 1") fun observeDiaryDay(day:String):Flow<DiaryEntry?>
+ @Query("SELECT * FROM diary_entries ORDER BY dayKey DESC") fun observeDiary():Flow<List<DiaryEntry>>
+ @Insert(onConflict=OnConflictStrategy.REPLACE) suspend fun saveDiaryEntry(item:DiaryEntry)
+ @Query("SELECT * FROM media_attachments WHERE ownerType=:type AND ownerId=:ownerId ORDER BY createdAt") fun observeAttachments(type:String,ownerId:Long):Flow<List<MediaAttachment>>
+ @Insert suspend fun addAttachment(item:MediaAttachment)
+ @Delete suspend fun deleteAttachment(item:MediaAttachment)
 }
-@Database(entities=[Habit::class,HabitLog::class,Commitment::class,TrackerTask::class,TrackerNote::class,ChecklistItem::class],version=2,exportSchema=false)
+
+@Database(entities=[Habit::class,HabitLog::class,Commitment::class,TrackerTask::class,TrackerNote::class,ChecklistItem::class,NutritionEntry::class,WorkoutEntry::class,WorkoutExercise::class,DiaryEntry::class,MediaAttachment::class],version=3,exportSchema=false)
 abstract class TrackerDatabase:RoomDatabase(){
  abstract fun dao():TrackerDao
  companion object {
@@ -53,7 +82,21 @@ abstract class TrackerDatabase:RoomDatabase(){
     db.execSQL("CREATE INDEX IF NOT EXISTS index_checklist_items_noteId ON checklist_items(noteId)")
    }
   }
+  private val MIGRATION_2_3=object:Migration(2,3){
+   override fun migrate(db:SupportSQLiteDatabase){
+    db.execSQL("CREATE TABLE IF NOT EXISTS nutrition_entries (id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, dayKey TEXT NOT NULL, mealType TEXT NOT NULL, title TEXT NOT NULL, amountGrams REAL NOT NULL, calories REAL NOT NULL, protein REAL NOT NULL, fat REAL NOT NULL, carbs REAL NOT NULL, createdAt INTEGER NOT NULL)")
+    db.execSQL("CREATE INDEX IF NOT EXISTS index_nutrition_entries_dayKey ON nutrition_entries(dayKey)")
+    db.execSQL("CREATE TABLE IF NOT EXISTS workout_entries (id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, dayKey TEXT NOT NULL, title TEXT NOT NULL, workoutType TEXT NOT NULL, mode TEXT NOT NULL, durationMinutes INTEGER NOT NULL, caloriesBurned INTEGER NOT NULL, notes TEXT NOT NULL, createdAt INTEGER NOT NULL)")
+    db.execSQL("CREATE INDEX IF NOT EXISTS index_workout_entries_dayKey ON workout_entries(dayKey)")
+    db.execSQL("CREATE TABLE IF NOT EXISTS workout_exercises (id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, workoutId INTEGER NOT NULL, name TEXT NOT NULL, sets INTEGER NOT NULL, reps INTEGER NOT NULL, weightKg REAL NOT NULL, distanceKm REAL NOT NULL, cardioMinutes INTEGER NOT NULL, sortOrder INTEGER NOT NULL, FOREIGN KEY(workoutId) REFERENCES workout_entries(id) ON UPDATE NO ACTION ON DELETE CASCADE)")
+    db.execSQL("CREATE INDEX IF NOT EXISTS index_workout_exercises_workoutId ON workout_exercises(workoutId)")
+    db.execSQL("CREATE TABLE IF NOT EXISTS diary_entries (id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, dayKey TEXT NOT NULL, title TEXT NOT NULL, body TEXT NOT NULL, mood TEXT NOT NULL, createdAt INTEGER NOT NULL, updatedAt INTEGER NOT NULL)")
+    db.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS index_diary_entries_dayKey ON diary_entries(dayKey)")
+    db.execSQL("CREATE TABLE IF NOT EXISTS media_attachments (id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, ownerType TEXT NOT NULL, ownerId INTEGER NOT NULL, uri TEXT NOT NULL, createdAt INTEGER NOT NULL)")
+    db.execSQL("CREATE INDEX IF NOT EXISTS index_media_attachments_ownerType_ownerId ON media_attachments(ownerType,ownerId)")
+   }
+  }
   @Volatile private var instance:TrackerDatabase?=null
-  fun get(context:Context):TrackerDatabase=instance?: synchronized(this){instance?:Room.databaseBuilder(context.applicationContext,TrackerDatabase::class.java,"personal-tracker.db").addMigrations(MIGRATION_1_2).build().also{instance=it}}
+  fun get(context:Context):TrackerDatabase=instance?: synchronized(this){instance?:Room.databaseBuilder(context.applicationContext,TrackerDatabase::class.java,"personal-tracker.db").addMigrations(MIGRATION_1_2,MIGRATION_2_3).build().also{instance=it}}
  }
 }
