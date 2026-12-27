@@ -17,7 +17,7 @@ object FoodCatalogRepository {
     private val builtIn = listOf(
         food("Рис белый, сухой", 365.0, 7.1, 0.7, 80.0),
         food("Гречка, сухая", 343.0, 13.3, 3.4, 71.5),
-        food("Овсяные хлопья", 366.0, 12.3, 6.1,  amus()),
+        food("Овсяные хлопья", 366.0, 12.3, 6.1, 66.3),
         food("Яйцо куриное", 143.0, 12.6, 9.5, 0.7),
         food("Куриная грудка, сырая", 120.0, 22.5, 2.6, 0.0),
         food("Банан", 89.0, 1.1, 0.3, 22.8),
@@ -32,7 +32,6 @@ object FoodCatalogRepository {
         food("Оливковое масло", 884.0, 0.0, 100.0, 0.0)
     )
 
-    private fun amus() = 66.3
     private fun food(name: String, kcal: Double, protein: Double, fat: Double, carbs: Double) =
         FoodProduct(name = name, caloriesPer100 = kcal, proteinPer100 = protein,
             fatPer100 = fat, carbsPer100 = carbs, source = "Liora · offline")
@@ -47,9 +46,13 @@ object FoodCatalogRepository {
             val usda = if (usdaKey.isNotBlank()) runCatching { searchUsda(q, usdaKey) }.getOrDefault(emptyList()) else emptyList()
             off + usda
         }
-        val combined = (local + offline + remote).distinctBy {
+        val combined = (offline + local + remote).distinctBy {
             if (it.barcode.isNotBlank()) "barcode:${it.barcode}" else "${it.name.lowercase(Locale.ROOT)}:${it.source}"
-        }.take(30)
+        }.sortedWith(
+            compareBy<FoodProduct> { if (it.brand.isBlank()) 0 else 1 }
+                .thenBy { if (isEnergyMismatch(it)) 1 else 0 }
+                .thenBy { if (it.source.contains("Liora", true)) 0 else 1 }
+        ).take(30)
         combined.forEach { runCatching { dao.upsertFoodProduct(it) } }
         return combined
     }
@@ -108,6 +111,13 @@ object FoodCatalogRepository {
             brand = p.optString("brands"), caloriesPer100 = kcal, proteinPer100 = protein,
             fatPer100 = fat, carbsPer100 = carbs, source = "Open Food Facts")
     }
+    
+    private fun isEnergyMismatch(food: FoodProduct): Boolean {
+        val macroKcal = food.proteinPer100 * 4.0 + food.carbsPer100 * 4.0 + food.fatPer100 * 9.0
+        if (!macroKcal.isFinite() || !food.caloriesPer100.isFinite() || food.caloriesPer100 <= 0.0) return true
+        // Fiber and sugar alcohols can explain some differences; flag only large gaps.
+        return kotlin.math.abs(food.caloriesPer100 - macroKcal) > maxOf(45.0, food.caloriesPer100 * 0.25)
+    }
 
     private fun searchUsda(query: String, apiKey: String): List<FoodProduct> {
         val encoded = URLEncoder.encode(query, "UTF-8")
@@ -117,18 +127,23 @@ object FoodCatalogRepository {
             val item = foods.optJSONObject(i) ?: return@mapNotNull null
             val nutrients = item.optJSONArray("foodNutrients") ?: return@mapNotNull null
             var kcal = Double.NaN; var protein = Double.NaN; var fat = Double.NaN; var carbs = Double.NaN
+            var fallbackEnergyKj = Double.NaN
             for (j in 0 until nutrients.length()) {
                 val n = nutrients.optJSONObject(j) ?: continue
                 val name = n.optString("nutrientName").lowercase(Locale.ROOT)
+                val number = n.optString("nutrientNumber")
+                val unit = n.optString("unitName")
                 val value = n.optDouble("value", Double.NaN)
                 if (!value.isFinite()) continue
                 when {
-                    name.contains("energy") && (n.optString("unitName").equals("kcal", true) || !kcal.isFinite()) -> kcal = value
-                    name == "protein" -> protein = value
-                    name.contains("total lipid") -> fat = value
-                    name.contains("carbohydrate, by difference") -> carbs = value
+                    number == "208" || (name.contains("energy") && unit.equals("kcal", true)) -> kcal = value
+                    number == "268" || (name.contains("energy") && unit.equals("kj", true)) -> fallbackEnergyKj = value
+                    number == "203" || name == "protein" -> protein = value
+                    number == "204" || name.contains("total lipid") -> fat = value
+                    number == "205" || name.contains("carbohydrate, by difference") -> carbs = value
                 }
             }
+            if (!kcal.isFinite() && fallbackEnergyKj.isFinite()) kcal = fallbackEnergyKj / 4.184
             if (!kcal.isFinite() || !protein.isFinite() || !fat.isFinite() || !carbs.isFinite()) return@mapNotNull null
             FoodProduct(name = item.optString("description"), brand = item.optString("brandOwner"),
                 caloriesPer100 = kcal, proteinPer100 = protein, fatPer100 = fat,
