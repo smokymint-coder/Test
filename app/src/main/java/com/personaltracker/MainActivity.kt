@@ -238,7 +238,7 @@ private fun elapsed(start:Long):String{val ms=(System.currentTimeMillis()-start)
    Text("Find a product",color=Ink,fontSize=19.sp,fontWeight=FontWeight.Bold)
    OutlinedTextField(query,{query=it},modifier=Modifier.fillMaxWidth(),label={Text("Product name or barcode")},singleLine=true)
    Row(horizontalArrangement=Arrangement.spacedBy(8.dp),verticalAlignment=Alignment.CenterVertically){
-    Button(onClick={if(query.isNotBlank()){scope.launch{searching=true;message="";results=FoodCatalogRepository.search(query,usdaKey,dao);searching=false;if(results.isEmpty())message="Nothing found. Try another name or add it manually."}}},enabled=!searching&&query.isNotBlank(),modifier=Modifier.weight(1f)){Text(if(searching)"Searching…" else "Search")}
+    Button(onClick={if(query.isNotBlank()){scope.launch{searching=true;message="";results=if(query.matches(Regex("[0-9]{8,14}")))listOfNotNull(FoodCatalogRepository.byBarcode(query,dao))else FoodCatalogRepository.search(query,usdaKey,dao);searching=false;if(results.isEmpty())message="Nothing found. Try another name or add it manually."}}},enabled=!searching&&query.isNotBlank(),modifier=Modifier.weight(1f)){Text(if(searching)"Searching…" else "Search")}
     OutlinedButton(onClick={showManual=true}){Text("Add manually")}
    }
    OutlinedTextField(usdaKey,{usdaKey=it;context.getSharedPreferences("liora_settings",android.content.Context.MODE_PRIVATE).edit().putString("usda_api_key",it).apply()},modifier=Modifier.fillMaxWidth(),label={Text("USDA API key (optional)")},singleLine=true)
