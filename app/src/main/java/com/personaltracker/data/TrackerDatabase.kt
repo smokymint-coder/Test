@@ -67,7 +67,12 @@ data class MediaAttachment(@PrimaryKey(autoGenerate=true) val id:Long=0,val owne
  @Query("SELECT * FROM nutrition_entries ORDER BY dayKey DESC,createdAt DESC") fun observeAllNutrition():Flow<List<NutritionEntry>>
  @Insert suspend fun addNutritionEntry(item:NutritionEntry)
  @Delete suspend fun deleteNutritionEntry(item:NutritionEntry)
- @Query("SELECT * FROM food_products WHERE name LIKE :query OR brand LIKE :query ORDER BY updatedAt DESC LIMIT 30") suspend fun searchFoodProducts(query:String):List<FoodProduct>\n @Query("SELECT * FROM food_products WHERE barcode=:barcode LIMIT 1") suspend fun getFoodByBarcode(barcode:String):FoodProduct?\n @Insert(onConflict=OnConflictStrategy.REPLACE) suspend fun upsertFoodProduct(item:FoodProduct)\n @Query("SELECT * FROM nutrition_goals WHERE id=1 LIMIT 1") fun observeNutritionGoal():Flow<NutritionGoal?>\n @Insert(onConflict=OnConflictStrategy.REPLACE) suspend fun saveNutritionGoal(item:NutritionGoal)\n @Query("SELECT * FROM workout_entries ORDER BY dayKey DESC,createdAt DESC") fun observeWorkouts():Flow<List<WorkoutEntry>>
+ @Query("SELECT * FROM food_products WHERE name LIKE :query OR brand LIKE :query ORDER BY updatedAt DESC LIMIT 30") suspend fun searchFoodProducts(query:String):List<FoodProduct>
+ @Query("SELECT * FROM food_products WHERE barcode=:barcode LIMIT 1") suspend fun getFoodByBarcode(barcode:String):FoodProduct?
+ @Insert(onConflict=OnConflictStrategy.REPLACE) suspend fun upsertFoodProduct(item:FoodProduct)
+ @Query("SELECT * FROM nutrition_goals WHERE id=1 LIMIT 1") fun observeNutritionGoal():Flow<NutritionGoal?>
+ @Insert(onConflict=OnConflictStrategy.REPLACE) suspend fun saveNutritionGoal(item:NutritionGoal)
+ @Query("SELECT * FROM workout_entries ORDER BY dayKey DESC,createdAt DESC") fun observeWorkouts():Flow<List<WorkoutEntry>>
  @Query("SELECT * FROM workout_entries WHERE dayKey=:day ORDER BY createdAt DESC") fun observeWorkouts(day:String):Flow<List<WorkoutEntry>>
  @Insert suspend fun addWorkout(item:WorkoutEntry):Long
  @Delete suspend fun deleteWorkout(item:WorkoutEntry)
@@ -113,7 +118,15 @@ abstract class TrackerDatabase:RoomDatabase(){
     db.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS index_step_entries_dayKey ON step_entries(dayKey)")
    }
   }
-  private val MIGRATION_4_5=object:Migration(4,5){\n   override fun migrate(db:SupportSQLiteDatabase){\n    db.execSQL("CREATE TABLE IF NOT EXISTS food_products (id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, barcode TEXT NOT NULL, name TEXT NOT NULL, brand TEXT NOT NULL, caloriesPer100 REAL NOT NULL, proteinPer100 REAL NOT NULL, fatPer100 REAL NOT NULL, carbsPer100 REAL NOT NULL, source TEXT NOT NULL, updatedAt INTEGER NOT NULL)")\n    db.execSQL("CREATE INDEX IF NOT EXISTS index_food_products_barcode ON food_products(barcode)")\n    db.execSQL("CREATE INDEX IF NOT EXISTS index_food_products_name ON food_products(name)")\n    db.execSQL("CREATE TABLE IF NOT EXISTS nutrition_goals (id INTEGER NOT NULL PRIMARY KEY, calories REAL NOT NULL, protein REAL NOT NULL, fat REAL NOT NULL, carbs REAL NOT NULL)")\n   }\n  }\n  @Volatile private var instance:TrackerDatabase?=null
+  private val MIGRATION_4_5=object:Migration(4,5){
+   override fun migrate(db:SupportSQLiteDatabase){
+    db.execSQL("CREATE TABLE IF NOT EXISTS food_products (id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, barcode TEXT NOT NULL, name TEXT NOT NULL, brand TEXT NOT NULL, caloriesPer100 REAL NOT NULL, proteinPer100 REAL NOT NULL, fatPer100 REAL NOT NULL, carbsPer100 REAL NOT NULL, source TEXT NOT NULL, updatedAt INTEGER NOT NULL)")
+    db.execSQL("CREATE INDEX IF NOT EXISTS index_food_products_barcode ON food_products(barcode)")
+    db.execSQL("CREATE INDEX IF NOT EXISTS index_food_products_name ON food_products(name)")
+    db.execSQL("CREATE TABLE IF NOT EXISTS nutrition_goals (id INTEGER NOT NULL PRIMARY KEY, calories REAL NOT NULL, protein REAL NOT NULL, fat REAL NOT NULL, carbs REAL NOT NULL)")
+   }
+  }
+  @Volatile private var instance:TrackerDatabase?=null
   fun get(context:Context):TrackerDatabase=instance?: synchronized(this){instance?:Room.databaseBuilder(context.applicationContext,TrackerDatabase::class.java,"personal-tracker.db").addMigrations(MIGRATION_1_2,MIGRATION_2_3,MIGRATION_3_4,MIGRATION_4_5).build().also{instance=it}}
  }
 }
