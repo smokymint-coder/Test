@@ -63,7 +63,8 @@ jobs:
           set -euo pipefail
           mkdir -p app/src/main/res/font
           curl -fL --retry 3 "https://raw.githubusercontent.com/alexeiva/badscript/master/fonts/ttf/BadScript-Regular.ttf" -o app/src/main/res/font/bad_script.ttf
-          curl -fL --retry 3 "https://raw.githubusercontent.com/alexeiva/badscript/master/OFL.txt" -o app/src/main/res/font/bad_script_license.txt
+          mkdir -p app/src/main/assets
+          curl -fL --retry 3 "https://raw.githubusercontent.com/alexeiva/badscript/master/OFL.txt" -o app/src/main/assets/bad_script_license.txt
 
       - name: Build debug APK
         run: gradle --no-daemon assembleDebug
