@@ -80,6 +80,7 @@ data class MediaAttachment(@PrimaryKey(autoGenerate=true) val id:Long=0,val owne
  @Query("SELECT * FROM workout_entries ORDER BY dayKey DESC,createdAt DESC") fun observeWorkouts():Flow<List<WorkoutEntry>>
  @Query("SELECT * FROM workout_entries WHERE dayKey=:day ORDER BY createdAt DESC") fun observeWorkouts(day:String):Flow<List<WorkoutEntry>>
  @Insert suspend fun addWorkout(item:WorkoutEntry):Long
+ @Update suspend fun updateWorkout(item:WorkoutEntry)
  @Delete suspend fun deleteWorkout(item:WorkoutEntry)
  @Query("SELECT * FROM workout_exercises WHERE workoutId=:workoutId ORDER BY sortOrder,id") fun observeExercises(workoutId:Long):Flow<List<WorkoutExercise>>
  @Insert suspend fun addWorkoutExercise(item:WorkoutExercise)
