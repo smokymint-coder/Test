@@ -35,18 +35,22 @@ private val LioraTypography=Typography().run { copy(displayLarge=displayLarge.co
 class MainActivity:ComponentActivity(){
  override fun onCreate(savedInstanceState:Bundle?){super.onCreate(savedInstanceState);val dao=TrackerDatabase.get(this).dao();setContent{MaterialTheme(colorScheme=lightColorScheme(primary=Color(0xFFC58E76),onPrimary=Color.White,secondary=Color(0xFFA5A982),onSecondary=Color(0xFF51483D),tertiary=Color(0xFF786B56),background=Paper,surface=Color(0xFFFFFBF5),onSurface=Ink,surfaceVariant=Color(0xFFE8D9C5),onSurfaceVariant=Muted),typography=LioraTypography){TrackerApp(dao)}}}
 }
-private enum class Tab(val label:String){Today("Today"),Habits("Habits"),Commitments("Commit"),Tasks("Tasks"),Stats("Stats")}
+private enum class Tab(val label:String){Today("Today"),Habits("Habits"),Commitments("Commit"),Tasks("Tasks"),Stats("Stats"),Health("Health"),Diary("Diary"),Calendar("Calendar"),More("More")}
 @Composable private fun TrackerApp(dao:TrackerDao){
  var tab by remember{mutableStateOf(Tab.Today)}
  val habits by dao.observeHabits().collectAsStateWithLifecycle(emptyList())
  val tasks by dao.observeTasks().collectAsStateWithLifecycle(emptyList())
  val notes by dao.observeNotes().collectAsStateWithLifecycle(emptyList())
  val commitments by dao.observeCommitments().collectAsStateWithLifecycle(emptyList())
+ val nutrition by dao.observeAllNutrition().collectAsStateWithLifecycle(emptyList())
+ val workouts by dao.observeWorkouts().collectAsStateWithLifecycle(emptyList())
+ val diaryEntries by dao.observeDiary().collectAsStateWithLifecycle(emptyList())
+ val steps by dao.observeAllSteps().collectAsStateWithLifecycle(emptyList())
  val day=remember{SimpleDateFormat("yyyy-MM-dd",Locale.US).format(Date())}
  val logs by dao.observeLogs(day).collectAsStateWithLifecycle(emptyList())
  val scope= rememberCoroutineScope()
  fun check(h:Habit){scope.launch{val old=dao.getLog(h.id,day);dao.saveLog(HabitLog(id=old?.id?:0,habitId=h.id,dayKey=day,count=minOf(h.target,(old?.count?:0)+1)))}}
- Scaffold(containerColor=Paper,bottomBar={NavigationBar(containerColor=Color(0xFFFFFBF5),tonalElevation=8.dp){val icons=listOf(Icons.Default.Today,Icons.Default.CheckCircle,Icons.Default.Timer,Icons.Default.Checklist,Icons.Default.BarChart);Tab.values().forEachIndexed{i,t->NavigationBarItem(selected=tab==t,onClick={tab=t},icon={Icon(icons[i],null)},label={Text(t.label,fontSize=12.sp,maxLines=1,softWrap=false)},colors=NavigationBarItemDefaults.colors(selectedIconColor=Violet,indicatorColor=Violet.copy(alpha=.12f),selectedTextColor=Violet))}}}){p->
+ Scaffold(containerColor=Paper,bottomBar={NavigationBar(containerColor=Color(0xFFFFFBF5),tonalElevation=8.dp){val visible=listOf(Tab.Today,Tab.Habits,Tab.Health,Tab.Diary,Tab.More);val icons=listOf(Icons.Default.Today,Icons.Default.CheckCircle,Icons.Default.Favorite,Icons.Default.MenuBook,Icons.Default.MoreHoriz);visible.forEachIndexed{i,t->NavigationBarItem(selected=tab==t,onClick={tab=t},icon={Icon(icons[i],null)},label={Text(t.label,fontSize=12.sp,maxLines=1,softWrap=false)},colors=NavigationBarItemDefaults.colors(selectedIconColor=Violet,indicatorColor=Violet.copy(alpha=.12f),selectedTextColor=Violet))}}}){p->
   Column(Modifier.fillMaxSize().padding(p)){
    when(tab){
     Tab.Today->TodayScreen(habits,logs,tasks,commitments,{tab=it},{check(it)},{t,d->scope.launch{dao.setTaskDone(t.id,d)}})
@@ -54,6 +58,10 @@ private enum class Tab(val label:String){Today("Today"),Habits("Habits"),Commitm
     Tab.Commitments->CommitmentsScreen(commitments,{n,note->scope.launch{dao.addCommitment(Commitment(title=n,note=note))}},{c->scope.launch{dao.setCommitmentActive(c.id,!c.isActive)}},{c->scope.launch{dao.deleteCommitment(c)}})
     Tab.Tasks->TasksScreen(tasks,notes,dao,{n,priority->scope.launch{dao.addTask(TrackerTask(title=n,priority=priority))}},{t,d->scope.launch{dao.setTaskDone(t.id,d)}},{t->scope.launch{dao.deleteTask(t)}},{n->scope.launch{dao.addNote(TrackerNote(title=n))}},{n->scope.launch{dao.deleteNote(n)}},{n,text->scope.launch{dao.addChecklistItem(ChecklistItem(noteId=n,text=text))}},{item,checked->scope.launch{dao.setChecklistItemChecked(item.id,checked)}},{item->scope.launch{dao.deleteChecklistItem(item)}})
     Tab.Stats->StatsScreen(habits,logs,tasks,commitments)
+    Tab.Health->HealthScreen(steps,nutrition,workouts,day,{count,goal->scope.launch{dao.saveSteps(StepEntry(dayKey=day,count=count,goal=goal))}},{meal->scope.launch{dao.addNutritionEntry(meal)}},{workout,exercises->scope.launch{val id=dao.addWorkout(workout);exercises.forEach{dao.addWorkoutExercise(it.copy(workoutId=id))}}},{entry->scope.launch{dao.deleteNutritionEntry(entry)}},{entry->scope.launch{dao.deleteWorkout(entry)}})
+    Tab.Diary->DiaryScreen(day,diaryEntries,{entry->scope.launch{dao.saveDiaryEntry(entry)}})
+    Tab.Calendar->CalendarScreen(habits,logs,tasks,commitments,nutrition,workouts,diaryEntries,steps)
+    Tab.More->MoreScreen({tab=Tab.Tasks},{tab=Tab.Commitments},{tab=Tab.Stats},{tab=Tab.Calendar})
    }
   }
  }
@@ -153,3 +161,62 @@ private enum class Tab(val label:String){Today("Today"),Habits("Habits"),Commitm
  }
 }
 private fun elapsed(start:Long):String{val ms=(System.currentTimeMillis()-start).coerceAtLeast(0);val days=ms/86_400_000;val hours=(ms/3_600_000)%24;val mins=(ms/60_000)%60;return "$days days · $hours hours · $mins min"}
+
+
+@Composable private fun MoreScreen(tasks:()->Unit,commitments:()->Unit,stats:()->Unit,calendar:()->Unit){
+ Column(Modifier.fillMaxSize()){Header("YOUR SPACE","More","Everything else, neatly in one place.")
+  listOf("Tasks and notes" to tasks,"Commitments" to commitments,"Calendar" to calendar,"Statistics" to stats).forEach{(label,action)->Panel{Row(Modifier.fillMaxWidth().clickable{action()},verticalAlignment=Alignment.CenterVertically){Text(label,Modifier.weight(1f),color=Ink,fontSize=19.sp);Icon(Icons.Default.ChevronRight,null,tint=Violet)}}}
+ }
+}
+@Composable private fun HealthScreen(steps:List<StepEntry>,nutrition:List<NutritionEntry>,workouts:List<WorkoutEntry>,day:String,saveSteps:(Int,Int)->Unit,addMeal:(NutritionEntry)->Unit,addWorkout:(WorkoutEntry,List<WorkoutExercise>)->Unit,deleteMeal:(NutritionEntry)->Unit,deleteWorkout:(WorkoutEntry)->Unit){
+ var page by remember{mutableStateOf("Steps")};var stepCount by remember{mutableStateOf("")};var goalText by remember{mutableStateOf("8000")}
+ val todaySteps=steps.firstOrNull{it.dayKey==day};val meals=nutrition.filter{it.dayKey==day};val todayWorkouts=workouts.filter{it.dayKey==day}
+ Column(Modifier.fillMaxSize()){Header("BODY & ENERGY","Health","Steps, food and movement.")
+  Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal=16.dp),horizontalArrangement=Arrangement.spacedBy(7.dp)){listOf("Steps","Nutrition","Workouts").forEach{FilterChip(page==it,{page=it},label={Text(it)})}}
+  when(page){
+   "Steps"->Column(Modifier.verticalScroll(rememberScrollState()).padding(bottom=18.dp)){
+    Panel{Text("Today's steps",color=Muted,fontSize=15.sp);Text((todaySteps?.count?:0).toString(),color=Ink,fontSize=34.sp,fontWeight=FontWeight.Bold);Text("Goal: ${todaySteps?.goal?:8000}",color=Muted,fontSize=15.sp);LinearProgressIndicator(progress={((todaySteps?.count?:0).toFloat()/(todaySteps?.goal?:8000).coerceAtLeast(1)).coerceIn(0f,1f)},modifier=Modifier.fillMaxWidth().padding(vertical=10.dp),color=Mint);OutlinedTextField(stepCount,{stepCount=it.filter(Char::isDigit)},label={Text("Steps counted today")},keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Number),singleLine=true);OutlinedTextField(goalText,{goalText=it.filter(Char::isDigit)},label={Text("Daily goal")},keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Number),singleLine=true);Button(onClick={saveSteps((stepCount.toIntOrNull()?:todaySteps?.count?:0).coerceAtLeast(0),(goalText.toIntOrNull()?:8000).coerceAtLeast(1));stepCount=""}){Text("Save steps")}}
+    Panel{Text("Recent days",color=Ink,fontSize=18.sp);steps.sortedByDescending{it.dayKey}.take(14).forEach{Text("${it.dayKey}   ·   ${it.count} / ${it.goal}",color=Muted,fontSize=15.sp)}}
+   }
+   "Nutrition"->NutritionContent(meals,day,addMeal,deleteMeal)
+   else->WorkoutContent(todayWorkouts,day,addWorkout,deleteWorkout)
+  }
+ }
+}
+@Composable private fun NutritionContent(meals:List<NutritionEntry>,day:String,add:(NutritionEntry)->Unit,delete:(NutritionEntry)->Unit){
+ var show by remember{mutableStateOf(false)}
+ val kcal=meals.sumOf{it.calories};val protein=meals.sumOf{it.protein};val fat=meals.sumOf{it.fat};val carbs=meals.sumOf{it.carbs}
+ Column(Modifier.fillMaxSize()){Panel{Text("Today's nutrition",color=Muted,fontSize=15.sp);Text("${kcal.toInt()} kcal",color=Ink,fontSize=32.sp,fontWeight=FontWeight.Bold);Text("Protein ${protein.toInt()} g  ·  Fat ${fat.toInt()} g  ·  Carbs ${carbs.toInt()} g",color=Muted,fontSize=15.sp)}
+  Row(Modifier.fillMaxWidth().padding(horizontal=18.dp),verticalAlignment=Alignment.CenterVertically){Text("Meals",Modifier.weight(1f),color=Ink,fontSize=20.sp);Button(onClick={show=true}){Icon(Icons.Default.Add,null);Text(" Add")}}
+  LazyColumn{if(meals.isEmpty())item{Empty("No meals recorded","Add meals to keep a daily KБЖУ record.")};items(meals,key={it.id}){m->Panel{Row(verticalAlignment=Alignment.CenterVertically){Column(Modifier.weight(1f)){Text(m.title,color=Ink,fontSize=18.sp);Text("${m.mealType} · ${m.amountGrams.toInt()} g",color=Muted,fontSize=14.sp);Text("${m.calories.toInt()} kcal · Б ${m.protein.toInt()} · Ж ${m.fat.toInt()} · У ${m.carbs.toInt()}",color=Muted,fontSize=14.sp)};IconButton(onClick={delete(m)}){Icon(Icons.Default.DeleteOutline,null,tint=Muted)}}}}
+  }
+ }
+ if(show){var title by remember{mutableStateOf("")};var meal by remember{mutableStateOf("Breakfast")};var grams by remember{mutableStateOf("100")};var kcalText by remember{mutableStateOf("")};var p by remember{mutableStateOf("")};var f by remember{mutableStateOf("")};var c by remember{mutableStateOf("")}
+  AlertDialog(onDismissRequest={show=false},title={Text("Add meal")},text={Column(Modifier.verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(6.dp)){OutlinedTextField(title,{title=it},label={Text("Product or dish")});Row(horizontalArrangement=Arrangement.spacedBy(4.dp)){listOf("Breakfast","Lunch","Dinner","Snack").forEach{FilterChip(meal==it,{meal=it},label={Text(it)})}};listOf("Amount, g" to grams,"Calories" to kcalText,"Protein, g" to p,"Fat, g" to f,"Carbs, g" to c).forEach{(label,value)->OutlinedTextField(value,{v->when(label){"Amount, g"->grams=v;"Calories"->kcalText=v;"Protein, g"->p=v;"Fat, g"->f=v;else->c=v}},label={Text(label)},keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Decimal),singleLine=true)} }},confirmButton={TextButton(onClick={if(title.isNotBlank()){add(NutritionEntry(dayKey=day,mealType=meal,title=title,amountGrams=grams.toDoubleOrNull()?:100.0,calories=kcalText.toDoubleOrNull()?:0.0,protein=p.toDoubleOrNull()?:0.0,fat=f.toDoubleOrNull()?:0.0,carbs=c.toDoubleOrNull()?:0.0));show=false}}){Text("Save")}},dismissButton={TextButton(onClick={show=false}){Text("Cancel")}})
+ }
+}
+@Composable private fun WorkoutContent(items:List<WorkoutEntry>,day:String,add:(WorkoutEntry,List<WorkoutExercise>)->Unit,delete:(WorkoutEntry)->Unit){
+ var show by remember{mutableStateOf(false)}
+ Column(Modifier.fillMaxSize()){Row(Modifier.fillMaxWidth().padding(horizontal=18.dp),verticalAlignment=Alignment.CenterVertically){Text("Today's workouts",Modifier.weight(1f),color=Ink,fontSize=20.sp);Button(onClick={show=true}){Icon(Icons.Default.Add,null);Text(" Add")}}
+  LazyColumn{if(items.isEmpty())item{Empty("No workouts yet","Log a quick session or add a detailed workout.")};items(items,key={it.id}){w->Panel{Row(verticalAlignment=Alignment.CenterVertically){Column(Modifier.weight(1f)){Text(w.title,color=Ink,fontSize=19.sp);Text("${w.workoutType} · ${w.durationMinutes} min · ${w.caloriesBurned} kcal",color=Muted,fontSize=14.sp);if(w.notes.isNotBlank())Text(w.notes,color=Muted,fontSize=14.sp)};IconButton(onClick={delete(w)}){Icon(Icons.Default.DeleteOutline,null,tint=Muted)}}}}}
+ }
+ if(show){var title by remember{mutableStateOf("")};var type by remember{mutableStateOf("Strength")};var duration by remember{mutableStateOf("")};var calories by remember{mutableStateOf("")};var notes by remember{mutableStateOf("")};var detailed by remember{mutableStateOf(false)};var exercise by remember{mutableStateOf("")};var sets by remember{mutableStateOf("3")};var reps by remember{mutableStateOf("10")};var weight by remember{mutableStateOf("")}
+  AlertDialog(onDismissRequest={show=false},title={Text("Log workout")},text={Column(Modifier.verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(6.dp)){OutlinedTextField(title,{title=it},label={Text("Workout name")});Row(horizontalArrangement=Arrangement.spacedBy(5.dp)){listOf("Strength","Cardio","Yoga","Other").forEach{FilterChip(type==it,{type=it},label={Text(it)})}};OutlinedTextField(duration,{duration=it},label={Text("Duration, min")},keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Number));OutlinedTextField(calories,{calories=it},label={Text("Calories burned (optional)")},keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Number));OutlinedTextField(notes,{notes=it},label={Text("Notes")});Row(verticalAlignment=Alignment.CenterVertically){Checkbox(detailed,{detailed=it});Text("Detailed mode",color=Ink)};if(detailed){OutlinedTextField(exercise,{exercise=it},label={Text("Exercise")});OutlinedTextField(sets,{sets=it},label={Text("Sets")},keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Number));OutlinedTextField(reps,{reps=it},label={Text("Reps")},keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Number));OutlinedTextField(weight,{weight=it},label={Text("Weight, kg")},keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Decimal))}}},confirmButton={TextButton(onClick={if(title.isNotBlank()){val ex=if(detailed&&exercise.isNotBlank())listOf(WorkoutExercise(workoutId=0,name=exercise,sets=sets.toIntOrNull()?:0,reps=reps.toIntOrNull()?:0,weightKg=weight.toDoubleOrNull()?:0.0)) else emptyList();add(WorkoutEntry(dayKey=day,title=title,workoutType=type,mode=if(detailed)"detailed" else "quick",durationMinutes=duration.toIntOrNull()?:0,caloriesBurned=calories.toIntOrNull()?:0,notes=notes),ex);show=false}}){Text("Save workout")}},dismissButton={TextButton(onClick={show=false}){Text("Cancel")}})
+ }
+}
+@Composable private fun DiaryScreen(day:String,entries:List<DiaryEntry>,save:(DiaryEntry)->Unit){
+ val existing=entries.firstOrNull{it.dayKey==day}
+ var title by remember(day,existing?.id){mutableStateOf(existing?.title?:"")}
+ var body by remember(day,existing?.id){mutableStateOf(existing?.body?:"")}
+ var mood by remember(day,existing?.id){mutableStateOf(existing?.mood?:"")}
+ Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())){Header("DAILY JOURNAL","Diary","A little space to remember your day.")
+  Panel{Text(day,color=Muted,fontSize=15.sp);OutlinedTextField(title,{title=it},modifier=Modifier.fillMaxWidth(),label={Text("Title")});Text("How are you feeling?",color=Ink,fontSize=17.sp);Row(horizontalArrangement=Arrangement.spacedBy(5.dp)){listOf("😊","🙂","😐","😔","😍").forEach{FilterChip(mood==it,{mood=it},label={Text(it,fontSize=18.sp)})}};OutlinedTextField(body,{body=it},modifier=Modifier.fillMaxWidth().heightIn(min=180.dp),label={Text("Write about your day…")});Button(onClick={save(DiaryEntry(id=existing?.id?:0,dayKey=day,title=title,body=body,mood=mood,createdAt=existing?.createdAt?:System.currentTimeMillis()))},modifier=Modifier.fillMaxWidth()){Text("Save diary entry")}}
+  Panel{Text("Previous entries",color=Ink,fontSize=18.sp);entries.filter{it.dayKey!=day}.take(10).forEach{Text("${it.dayKey} · ${it.title.ifBlank{"Untitled"}} ${it.mood}",color=Muted,fontSize=15.sp)}}
+ }
+}
+@Composable private fun CalendarScreen(habits:List<Habit>,logs:List<HabitLog>,tasks:List<TrackerTask>,commitments:List<Commitment>,nutrition:List<NutritionEntry>,workouts:List<WorkoutEntry>,diary:List<DiaryEntry>,steps:List<StepEntry>){
+ val days=(0..13).map{offset->Calendar.getInstance().apply{add(Calendar.DAY_OF_YEAR,-offset)}.let{SimpleDateFormat("yyyy-MM-dd",Locale.US).format(it.time)}}
+ Column(Modifier.fillMaxSize()){Header("YOUR HISTORY","Calendar","A combined look at recent activity.")
+  LazyColumn{items(days){key->Panel{Text(key,color=Ink,fontSize=18.sp,fontWeight=FontWeight.Bold);val taskCount=tasks.count{it.dueAt?.let{due->SimpleDateFormat("yyyy-MM-dd",Locale.US).format(Date(due))==key}==true};val food=nutrition.filter{it.dayKey==key};val sport=workouts.filter{it.dayKey==key};val step=steps.firstOrNull{it.dayKey==key};val note=diary.firstOrNull{it.dayKey==key};Text("Steps: ${step?.count?.toString()?: "—"}  ·  Meals: ${food.size}  ·  Workouts: ${sport.size}",color=Muted,fontSize=14.sp);if(taskCount>0)Text("Tasks due: $taskCount",color=Muted,fontSize=14.sp);if(note!=null)Text("Diary: ${note.title.ifBlank{"Entry"}} ${note.mood}",color=Muted,fontSize=14.sp);food.forEach{Text("• ${it.mealType}: ${it.title} · ${it.calories.toInt()} kcal",color=Muted,fontSize=13.sp)};sport.forEach{Text("• ${it.title} · ${it.durationMinutes} min",color=Muted,fontSize=13.sp)}}}}
+ }
+}
