@@ -1,6 +1,9 @@
 package com.personaltracker
 import android.os.Bundle
 import android.app.Activity
+import android.content.SharedPreferences
+import androidx.security.crypto.EncryptedSharedPreferences
+import androidx.security.crypto.MasterKey
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.*
@@ -33,6 +36,29 @@ import com.personaltracker.data.*
 import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
 import java.util.*
+
+
+private fun lioraSecurePrefs(context: android.content.Context): SharedPreferences {
+    val plain = context.getSharedPreferences("liora_settings", android.content.Context.MODE_PRIVATE)
+    val masterKey = MasterKey.Builder(context).setKeyScheme(MasterKey.KeyScheme.AES256_GCM).build()
+    val secure = EncryptedSharedPreferences.create(
+        context, "liora_secure_settings", masterKey,
+        EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,
+        EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM
+    )
+    if (!secure.contains("usda_api_key")) {
+        plain.getString("usda_api_key", null)?.takeIf { it.isNotBlank() }?.let {
+            secure.edit().putString("usda_api_key", it).apply()
+        }
+    }
+    plain.edit().remove("usda_api_key").apply()
+    return secure
+}
+private fun foodEnergyMismatch(food: FoodProduct): Boolean {
+    val fromMacros = food.proteinPer100 * 4.0 + food.carbsPer100 * 4.0 + food.fatPer100 * 9.0
+    return !food.caloriesPer100.isFinite() || food.caloriesPer100 <= 0.0 ||
+        kotlin.math.abs(food.caloriesPer100 - fromMacros) > maxOf(30.0, food.caloriesPer100 * 0.15)
+}
 
 private val ScriptFont=FontFamily(Font(R.font.bad_script))
 private val Ink=Color(0xFF51483D); private val Muted=Color(0xFF887C6B); private val Paper=Color(0xFFFAF1E5); private val Violet=Color(0xFFC58E76); private val Mint=Color(0xFFA5A982); private val Coral=Color(0xFFC58E76)
@@ -199,7 +225,7 @@ private fun elapsed(start:Long):String{val ms=(System.currentTimeMillis()-start)
  var fatGoal by remember(savedGoal){mutableStateOf(goal.fat.toInt().toString())}
  var carbsGoal by remember(savedGoal){mutableStateOf(goal.carbs.toInt().toString())}
  var query by remember{mutableStateOf("")}
- var usdaKey by remember{mutableStateOf(context.getSharedPreferences("liora_settings",android.content.Context.MODE_PRIVATE).getString("usda_api_key","")?: "")}
+ var usdaKey by remember{mutableStateOf(lioraSecurePrefs(context).getString("usda_api_key","")?: "")}
  var results by remember{mutableStateOf<List<FoodProduct>>(emptyList())}
  var searching by remember{mutableStateOf(false)}
  var message by remember{mutableStateOf("")}
@@ -241,17 +267,17 @@ private fun elapsed(start:Long):String{val ms=(System.currentTimeMillis()-start)
     Button(onClick={if(query.isNotBlank()){scope.launch{searching=true;message="";results=if(query.matches(Regex("[0-9]{8,14}")))listOfNotNull(FoodCatalogRepository.byBarcode(query,dao))else FoodCatalogRepository.search(query,usdaKey,dao);searching=false;if(results.isEmpty())message="Nothing found. Try another name or add it manually."}}},enabled=!searching&&query.isNotBlank(),modifier=Modifier.weight(1f)){Text(if(searching)"Searching…" else "Search")}
     OutlinedButton(onClick={showManual=true}){Text("Add manually")}
    }
-   OutlinedTextField(usdaKey,{usdaKey=it;context.getSharedPreferences("liora_settings",android.content.Context.MODE_PRIVATE).edit().putString("usda_api_key",it).apply()},modifier=Modifier.fillMaxWidth(),label={Text("USDA API key (optional)")},singleLine=true)
+   OutlinedTextField(usdaKey,{usdaKey=it;lioraSecurePrefs(context).edit().putString("usda_api_key",it).apply()},modifier=Modifier.fillMaxWidth(),label={Text("USDA API key (optional)")},singleLine=true)
    Text("Open Food Facts works without a key. USDA is added when you enter your own key.",color=Muted,fontSize=13.sp)
    Row(verticalAlignment=Alignment.CenterVertically){TextButton(onClick={val activity=context as? Activity;if(activity!=null){val intent=IntentIntegrator(activity).setDesiredBarcodeFormats(IntentIntegrator.PRODUCT_CODE_TYPES).setPrompt("Scan a product barcode").setBeepEnabled(false).setBarcodeImageEnabled(false).createScanIntent();scanLauncher.launch(intent)}}){Icon(Icons.Default.QrCodeScanner,null);Text(" Scan barcode")}}
    if(message.isNotBlank())Text(message,color=Muted,fontSize=14.sp)
-   results.forEach{food->Row(Modifier.fillMaxWidth().clickable{chooseFood(food)}.padding(vertical=8.dp),verticalAlignment=Alignment.CenterVertically){Column(Modifier.weight(1f)){Text(food.name,color=Ink,fontSize=16.sp,fontWeight=FontWeight.SemiBold);Text(listOf(food.brand,food.source).filter{it.isNotBlank()}.joinToString(" · "),color=Muted,fontSize=12.sp);Text("${food.caloriesPer100.toInt()} kcal · Б ${food.proteinPer100.toInt()} · Ж ${food.fatPer100.toInt()} · У ${food.carbsPer100.toInt()} на 100 г",color=Muted,fontSize=13.sp)};Icon(Icons.Default.AddCircleOutline,null,tint=Violet)}}
+   results.forEach{food->Row(Modifier.fillMaxWidth().clickable{chooseFood(food)}.padding(vertical=8.dp),verticalAlignment=Alignment.CenterVertically){Column(Modifier.weight(1f)){Text(food.name,color=Ink,fontSize=16.sp,fontWeight=FontWeight.SemiBold);Text(listOf(food.brand,food.source).filter{it.isNotBlank()}.joinToString(" · "),color=Muted,fontSize=12.sp);Text("${food.caloriesPer100.toInt()} kcal · Б ${food.proteinPer100.toInt()} · Ж ${food.fatPer100.toInt()} · У ${food.carbsPer100.toInt()} на 100 г",color=Muted,fontSize=13.sp);if(foodEnergyMismatch(food))Text("⚠ Проверьте пищевую ценность: калории не совпадают с БЖУ",color=Color(0xFFB36B45),fontSize=12.sp)};Icon(Icons.Default.AddCircleOutline,null,tint=Violet)}}
   }
   Row(Modifier.fillMaxWidth().padding(horizontal=20.dp),verticalAlignment=Alignment.CenterVertically){Text("Today's meals",Modifier.weight(1f),color=Ink,fontSize=20.sp,fontWeight=FontWeight.Bold)}
   if(meals.isEmpty())Empty("No meals recorded","Search for a product, scan its barcode or add your own food.")
   meals.forEach{m->Panel{Row(verticalAlignment=Alignment.CenterVertically){Column(Modifier.weight(1f)){Text(m.title,color=Ink,fontSize=18.sp);Text("${m.mealType} · ${m.amountGrams.toInt()} g",color=Muted,fontSize=14.sp);Text("${m.calories.toInt()} kcal · Б ${m.protein.toInt()} · Ж ${m.fat.toInt()} · У ${m.carbs.toInt()}",color=Muted,fontSize=14.sp)};IconButton(onClick={delete(m)}){Icon(Icons.Default.DeleteOutline,null,tint=Muted)}}}}
  }
- if(selected!=null){val food=selected!!;AlertDialog(onDismissRequest={selected=null},title={Text(food.name)},text={Column(Modifier.verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(6.dp)){Text("Nutrition per 100 g — you can correct the values.",color=Muted,fontSize=13.sp);OutlinedTextField(grams,{grams=it},label={Text("Serving weight, g")},keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Decimal));Row(horizontalArrangement=Arrangement.spacedBy(6.dp)){FilterChip(mealType=="Breakfast",{mealType="Breakfast"},label={Text("Breakfast")});FilterChip(mealType=="Lunch",{mealType="Lunch"},label={Text("Lunch")})};Row(horizontalArrangement=Arrangement.spacedBy(6.dp)){FilterChip(mealType=="Dinner",{mealType="Dinner"},label={Text("Dinner")});FilterChip(mealType=="Snack",{mealType="Snack"},label={Text("Snack")})};listOf("Calories kcal" to kcalPer100,"Protein g" to proteinPer100,"Fat g" to fatPer100,"Carbs g" to carbsPer100).forEach{(label,value)->OutlinedTextField(value,{v->when(label){"Calories kcal"->kcalPer100=v;"Protein g"->proteinPer100=v;"Fat g"->fatPer100=v;else->carbsPer100=v}},label={Text("$label per 100 g")},keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Decimal),singleLine=true)};val amount=(grams.toDoubleOrNull()?:0.0).coerceAtLeast(0.0);Text("For this portion: ${((kcalPer100.toDoubleOrNull()?:0.0)*amount/100).toInt()} kcal · Б ${((proteinPer100.toDoubleOrNull()?:0.0)*amount/100).toInt()} · Ж ${((fatPer100.toDoubleOrNull()?:0.0)*amount/100).toInt()} · У ${((carbsPer100.toDoubleOrNull()?:0.0)*amount/100).toInt()}",color=Ink,fontWeight=FontWeight.SemiBold)}},confirmButton={TextButton(onClick={val amount=(grams.toDoubleOrNull()?:100.0).coerceAtLeast(0.1);val kcal100=kcalPer100.toDoubleOrNull()?:0.0;val p100=proteinPer100.toDoubleOrNull()?:0.0;val f100=fatPer100.toDoubleOrNull()?:0.0;val c100=carbsPer100.toDoubleOrNull()?:0.0;scope.launch{dao.upsertFoodProduct(food.copy(caloriesPer100=kcal100,proteinPer100=p100,fatPer100=f100,carbsPer100=c100,source=food.source.ifBlank{"Custom"}));add(NutritionEntry(dayKey=day,mealType=mealType,title=food.name,amountGrams=amount,calories=kcal100*amount/100,protein=p100*amount/100,fat=f100*amount/100,carbs=c100*amount/100))};selected=null}){Text("Add to diary")}},dismissButton={TextButton(onClick={selected=null}){Text("Cancel")}})}
+ if(selected!=null){val food=selected!!;AlertDialog(onDismissRequest={selected=null},title={Text(food.name)},text={Column(Modifier.verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(6.dp)){Text("Nutrition per 100 g — you can correct the values.",color=Muted,fontSize=13.sp);if(foodEnergyMismatch(food))Text("⚠ Значения источника расходятся. Проверьте их перед добавлением.",color=Color(0xFFB36B45),fontSize=13.sp);OutlinedTextField(grams,{grams=it},label={Text("Serving weight, g")},keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Decimal));Row(horizontalArrangement=Arrangement.spacedBy(6.dp)){FilterChip(mealType=="Breakfast",{mealType="Breakfast"},label={Text("Breakfast")});FilterChip(mealType=="Lunch",{mealType="Lunch"},label={Text("Lunch")})};Row(horizontalArrangement=Arrangement.spacedBy(6.dp)){FilterChip(mealType=="Dinner",{mealType="Dinner"},label={Text("Dinner")});FilterChip(mealType=="Snack",{mealType="Snack"},label={Text("Snack")})};listOf("Calories kcal" to kcalPer100,"Protein g" to proteinPer100,"Fat g" to fatPer100,"Carbs g" to carbsPer100).forEach{(label,value)->OutlinedTextField(value,{v->when(label){"Calories kcal"->kcalPer100=v;"Protein g"->proteinPer100=v;"Fat g"->fatPer100=v;else->carbsPer100=v}},label={Text("$label per 100 g")},keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Decimal),singleLine=true)};val amount=(grams.toDoubleOrNull()?:0.0).coerceAtLeast(0.0);Text("For this portion: ${((kcalPer100.toDoubleOrNull()?:0.0)*amount/100).toInt()} kcal · Б ${((proteinPer100.toDoubleOrNull()?:0.0)*amount/100).toInt()} · Ж ${((fatPer100.toDoubleOrNull()?:0.0)*amount/100).toInt()} · У ${((carbsPer100.toDoubleOrNull()?:0.0)*amount/100).toInt()}",color=Ink,fontWeight=FontWeight.SemiBold)}},confirmButton={TextButton(onClick={val amount=(grams.toDoubleOrNull()?:100.0).coerceAtLeast(0.1);val kcal100=kcalPer100.toDoubleOrNull()?:0.0;val p100=proteinPer100.toDoubleOrNull()?:0.0;val f100=fatPer100.toDoubleOrNull()?:0.0;val c100=carbsPer100.toDoubleOrNull()?:0.0;scope.launch{dao.upsertFoodProduct(food.copy(caloriesPer100=kcal100,proteinPer100=p100,fatPer100=f100,carbsPer100=c100,source=food.source.ifBlank{"Custom"}));add(NutritionEntry(dayKey=day,mealType=mealType,title=food.name,amountGrams=amount,calories=kcal100*amount/100,protein=p100*amount/100,fat=f100*amount/100,carbs=c100*amount/100))};selected=null}){Text("Add to diary")}},dismissButton={TextButton(onClick={selected=null}){Text("Cancel")}})}
  if(showManual){var name by remember{mutableStateOf("")};var kcalText by remember{mutableStateOf("")};var pText by remember{mutableStateOf("")};var fText by remember{mutableStateOf("")};var cText by remember{mutableStateOf("")};AlertDialog(onDismissRequest={showManual=false},title={Text("Create your food")},text={Column(Modifier.verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(6.dp)){OutlinedTextField(name,{name=it},label={Text("Product name")});listOf("Calories" to kcalText,"Protein" to pText,"Fat" to fText,"Carbs" to cText).forEach{(label,value)->OutlinedTextField(value,{v->when(label){"Calories"->kcalText=v;"Protein"->pText=v;"Fat"->fText=v;else->cText=v}},label={Text("$label per 100 g")},keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Decimal))}}},confirmButton={TextButton(onClick={if(name.isNotBlank()){val item=FoodProduct(name=name,caloriesPer100=kcalText.toDoubleOrNull()?:0.0,proteinPer100=pText.toDoubleOrNull()?:0.0,fatPer100=fText.toDoubleOrNull()?:0.0,carbsPer100=cText.toDoubleOrNull()?:0.0,source="Custom");scope.launch{dao.upsertFoodProduct(item)};chooseFood(item);showManual=false}}){Text("Save food")}},dismissButton={TextButton(onClick={showManual=false}){Text("Cancel")}})}
 }
 @Composable private fun MacroProgress(label:String,value:Double,target:Double,unit:String,tint:Color){Column(Modifier.fillMaxWidth().padding(top=10.dp)){Row(verticalAlignment=Alignment.CenterVertically){Text(label,Modifier.weight(1f),color=Ink,fontSize=16.sp,fontWeight=FontWeight.SemiBold);Text("${value.toInt()} / ${target.toInt()} $unit",color=Muted,fontSize=14.sp)};LinearProgressIndicator(progress={(value/target.coerceAtLeast(1.0)).toFloat().coerceIn(0f,1f)},modifier=Modifier.fillMaxWidth().height(7.dp),color=tint,trackColor=MaterialTheme.colorScheme.surfaceVariant);Text("${(target-value).toInt().coerceAtLeast(0)} $unit remaining",color=Muted,fontSize=12.sp,modifier=Modifier.align(Alignment.End))}}
