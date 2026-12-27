@@ -1,6 +1,8 @@
 package com.personaltracker.data
 import android.content.Context
 import androidx.room.*
+import androidx.room.migration.Migration
+import androidx.sqlite.db.SupportSQLiteDatabase
 import kotlinx.coroutines.flow.Flow
 
 @Entity(tableName="habits")
@@ -11,6 +13,11 @@ data class HabitLog(@PrimaryKey(autoGenerate=true) val id:Long=0,val habitId:Lon
 data class Commitment(@PrimaryKey(autoGenerate=true) val id:Long=0,val title:String,val startedAt:Long=System.currentTimeMillis(),val note:String="",val isActive:Boolean=true)
 @Entity(tableName="tasks")
 data class TrackerTask(@PrimaryKey(autoGenerate=true) val id:Long=0,val title:String,val dueAt:Long?=null,val priority:String="Normal",val isDone:Boolean=false,val createdAt:Long=System.currentTimeMillis())
+
+@Entity(tableName="notes")
+data class TrackerNote(@PrimaryKey(autoGenerate=true) val id:Long=0,val title:String,val createdAt:Long=System.currentTimeMillis())
+@Entity(tableName="checklist_items",foreignKeys=[ForeignKey(entity=TrackerNote::class,parentColumns=["id"],childColumns=["noteId"],onDelete=ForeignKey.CASCADE)],indices=[Index("noteId")])
+data class ChecklistItem(@PrimaryKey(autoGenerate=true) val id:Long=0,val noteId:Long,val text:String,val isChecked:Boolean=false,val createdAt:Long=System.currentTimeMillis())
 
 @Dao interface TrackerDao {
  @Query("SELECT * FROM habits ORDER BY createdAt DESC") fun observeHabits():Flow<List<Habit>>
@@ -27,12 +34,26 @@ data class TrackerTask(@PrimaryKey(autoGenerate=true) val id:Long=0,val title:St
  @Insert suspend fun addTask(item:TrackerTask)
  @Query("UPDATE tasks SET isDone=:done WHERE id=:id") suspend fun setTaskDone(id:Long,done:Boolean)
  @Delete suspend fun deleteTask(item:TrackerTask)
+ @Query("SELECT * FROM notes ORDER BY createdAt DESC") fun observeNotes():Flow<List<TrackerNote>>
+ @Insert suspend fun addNote(item:TrackerNote)
+ @Delete suspend fun deleteNote(item:TrackerNote)
+ @Query("SELECT * FROM checklist_items WHERE noteId=:noteId ORDER BY createdAt ASC") fun observeChecklistItems(noteId:Long):Flow<List<ChecklistItem>>
+ @Insert suspend fun addChecklistItem(item:ChecklistItem)
+ @Query("UPDATE checklist_items SET isChecked=:checked WHERE id=:id") suspend fun setChecklistItemChecked(id:Long,checked:Boolean)
+ @Delete suspend fun deleteChecklistItem(item:ChecklistItem)
 }
-@Database(entities=[Habit::class,HabitLog::class,Commitment::class,TrackerTask::class],version=1,exportSchema=false)
+@Database(entities=[Habit::class,HabitLog::class,Commitment::class,TrackerTask::class,TrackerNote::class,ChecklistItem::class],version=2,exportSchema=false)
 abstract class TrackerDatabase:RoomDatabase(){
  abstract fun dao():TrackerDao
  companion object {
+  private val MIGRATION_1_2=object:Migration(1,2){
+   override fun migrate(db:SupportSQLiteDatabase){
+    db.execSQL("CREATE TABLE IF NOT EXISTS notes (id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, title TEXT NOT NULL, createdAt INTEGER NOT NULL)")
+    db.execSQL("CREATE TABLE IF NOT EXISTS checklist_items (id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, noteId INTEGER NOT NULL, text TEXT NOT NULL, isChecked INTEGER NOT NULL, createdAt INTEGER NOT NULL, FOREIGN KEY(noteId) REFERENCES notes(id) ON UPDATE NO ACTION ON DELETE CASCADE)")
+    db.execSQL("CREATE INDEX IF NOT EXISTS index_checklist_items_noteId ON checklist_items(noteId)")
+   }
+  }
   @Volatile private var instance:TrackerDatabase?=null
-  fun get(context:Context):TrackerDatabase=instance?: synchronized(this){instance?:Room.databaseBuilder(context.applicationContext,TrackerDatabase::class.java,"personal-tracker.db").build().also{instance=it}}
+  fun get(context:Context):TrackerDatabase=instance?: synchronized(this){instance?:Room.databaseBuilder(context.applicationContext,TrackerDatabase::class.java,"personal-tracker.db").addMigrations(MIGRATION_1_2).build().also{instance=it}}
  }
 }
