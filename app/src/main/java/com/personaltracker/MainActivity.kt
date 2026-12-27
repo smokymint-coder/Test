@@ -79,6 +79,7 @@ private enum class Tab(val label:String){Today("Today"),Habits("Habits"),Commitm
  val steps by dao.observeAllSteps().collectAsStateWithLifecycle(emptyList())
  val day=remember{SimpleDateFormat("yyyy-MM-dd",Locale.US).format(Date())}
  val logs by dao.observeLogs(day).collectAsStateWithLifecycle(emptyList())
+  val allHabitLogs by dao.observeAllLogs().collectAsStateWithLifecycle(emptyList())
  val scope= rememberCoroutineScope()
  fun check(h:Habit){scope.launch{val old=dao.getLog(h.id,day);dao.saveLog(HabitLog(id=old?.id?:0,habitId=h.id,dayKey=day,count=minOf(h.target,(old?.count?:0)+1)))}}
  Scaffold(containerColor=MaterialTheme.colorScheme.background,bottomBar={NavigationBar(containerColor=MaterialTheme.colorScheme.surface,tonalElevation=8.dp){val visible=listOf(Tab.Today,Tab.Habits,Tab.Health,Tab.Diary,Tab.More);val icons=listOf(Icons.Default.Today,Icons.Default.CheckCircle,Icons.Default.Favorite,Icons.Default.MenuBook,Icons.Default.MoreHoriz);visible.forEachIndexed{i,t->NavigationBarItem(selected=tab==t,onClick={tab=t},icon={Icon(icons[i],null)},label={Text(t.label,fontSize=12.sp,maxLines=1,softWrap=false)},colors=NavigationBarItemDefaults.colors(selectedIconColor=Violet,indicatorColor=Violet.copy(alpha=.12f),selectedTextColor=Violet))}}}){p->
@@ -91,7 +92,7 @@ private enum class Tab(val label:String){Today("Today"),Habits("Habits"),Commitm
     Tab.Stats->StatsScreen(habits,logs,tasks,commitments)
     Tab.Health->HealthScreen(steps,nutrition,workouts,day,dao,{count,goal->scope.launch{dao.saveSteps(StepEntry(dayKey=day,count=count,goal=goal))}},{meal->scope.launch{dao.addNutritionEntry(meal)}},{workout,exercises->scope.launch{val id=dao.addWorkout(workout);exercises.forEach{dao.addWorkoutExercise(it.copy(workoutId=id))}}},{entry->scope.launch{dao.deleteNutritionEntry(entry)}},{entry->scope.launch{dao.deleteWorkout(entry)}})
     Tab.Diary->DiaryScreen(day,diaryEntries,{entry->scope.launch{dao.saveDiaryEntry(entry)}})
-    Tab.Calendar->CalendarScreen(habits,logs,tasks,commitments,nutrition,workouts,diaryEntries,steps)
+    Tab.Calendar->CalendarScreen(habits,allHabitLogs,tasks,commitments,nutrition,workouts,diaryEntries,steps)
     Tab.More->MoreScreen({tab=Tab.Tasks},{tab=Tab.Commitments},{tab=Tab.Stats},{tab=Tab.Calendar},darkMode,onDarkMode)
    }
   }
@@ -301,8 +302,51 @@ private fun elapsed(start:Long):String{val ms=(System.currentTimeMillis()-start)
  }
 }
 @Composable private fun CalendarScreen(habits:List<Habit>,logs:List<HabitLog>,tasks:List<TrackerTask>,commitments:List<Commitment>,nutrition:List<NutritionEntry>,workouts:List<WorkoutEntry>,diary:List<DiaryEntry>,steps:List<StepEntry>){
- val days=(0..13).map{offset->Calendar.getInstance().apply{add(Calendar.DAY_OF_YEAR,-offset)}.let{SimpleDateFormat("yyyy-MM-dd",Locale.US).format(it.time)}}
- Column(Modifier.fillMaxSize()){Header("YOUR HISTORY","Calendar","A combined look at recent activity.")
-  LazyColumn{items(days){key->Panel{Text(key,color=Ink,fontSize=18.sp,fontWeight=FontWeight.Bold);val taskCount=tasks.count{it.dueAt?.let{due->SimpleDateFormat("yyyy-MM-dd",Locale.US).format(Date(due))==key}==true};val food=nutrition.filter{it.dayKey==key};val sport=workouts.filter{it.dayKey==key};val step=steps.firstOrNull{it.dayKey==key};val note=diary.firstOrNull{it.dayKey==key};Text("Steps: ${step?.count?.toString()?: "—"}  ·  Meals: ${food.size}  ·  Workouts: ${sport.size}",color=Muted,fontSize=14.sp);if(taskCount>0)Text("Tasks due: $taskCount",color=Muted,fontSize=14.sp);if(note!=null)Text("Diary: ${note.title.ifBlank{"Entry"}} ${note.mood}",color=Muted,fontSize=14.sp);food.forEach{Text("• ${it.mealType}: ${it.title} · ${it.calories.toInt()} kcal",color=Muted,fontSize=13.sp)};sport.forEach{Text("• ${it.title} · ${it.durationMinutes} min",color=Muted,fontSize=13.sp)}}}}
+ val formatter=remember{SimpleDateFormat("yyyy-MM-dd",Locale.US)}
+ var selectedDay by remember{mutableStateOf(formatter.format(Date()))}
+ fun moveDay(offset:Int){val parsed=formatter.parse(selectedDay)?:Date();val cal=Calendar.getInstance().apply{time=parsed;add(Calendar.DAY_OF_YEAR,offset)};selectedDay=formatter.format(cal.time)}
+ val selectedDate=remember(selectedDay){formatter.parse(selectedDay)?:Date()}
+ val dayLogs=logs.filter{it.dayKey==selectedDay}
+ val dayTasks=tasks.filter{task->task.dueAt?.let{formatter.format(Date(it))==selectedDay}==true}
+ val dayFood=nutrition.filter{it.dayKey==selectedDay}
+ val dayWorkouts=workouts.filter{it.dayKey==selectedDay}
+ val daySteps=steps.firstOrNull{it.dayKey==selectedDay}
+ val dayDiary=diary.firstOrNull{it.dayKey==selectedDay}
+ val completedHabits=habits.count{h->(dayLogs.firstOrNull{it.habitId==h.id}?.count?:0)>=h.target}
+ Column(Modifier.fillMaxSize()){
+  Header("YOUR HISTORY","Calendar","Choose a day to see your activity.")
+  Panel{
+   Row(verticalAlignment=Alignment.CenterVertically,modifier=Modifier.fillMaxWidth()){
+    IconButton(onClick={moveDay(-1)}){Icon(Icons.Default.ChevronLeft,"Previous day",tint=Violet)}
+    Column(Modifier.weight(1f),horizontalAlignment=Alignment.CenterHorizontally){
+     Text(SimpleDateFormat("EEEE",Locale.getDefault()).format(selectedDate),color=Ink,fontSize=20.sp,fontWeight=FontWeight.Bold)
+     Text(SimpleDateFormat("d MMMM yyyy",Locale.getDefault()).format(selectedDate),color=Muted,fontSize=15.sp)
+     if(selectedDay==formatter.format(Date()))Text("Today",color=Violet,fontSize=12.sp)
+    }
+    IconButton(onClick={moveDay(1)}){Icon(Icons.Default.ChevronRight,"Next day",tint=Violet)}
+   }
+   Row(horizontalArrangement=Arrangement.spacedBy(8.dp),modifier=Modifier.fillMaxWidth()){
+    OutlinedButton(onClick={selectedDay=formatter.format(Date())},modifier=Modifier.weight(1f)){Text("Today")}
+    OutlinedButton(onClick={selectedDay=formatter.format(Calendar.getInstance().apply{add(Calendar.DAY_OF_YEAR,-1)}.time)},modifier=Modifier.weight(1f)){Text("Yesterday")}
+   }
+  }
+  LazyColumn{
+   item{Panel{
+    Text("Habits",color=Ink,fontSize=18.sp,fontWeight=FontWeight.Bold)
+    Text("$completedHabits of ${habits.size} completed",color=Muted,fontSize=14.sp)
+    if(habits.isEmpty())Text("No habits created yet",color=Muted,fontSize=14.sp)
+    habits.forEach{h->val count=dayLogs.firstOrNull{it.habitId==h.id}?.count?:0;Text("${if(count>=h.target)"✓" else "○"}  ${h.title}  ·  $count/${h.target} ${h.unit}",color=if(count>=h.target)Mint else Muted,fontSize=14.sp)}
+   }}
+   item{Panel{
+    Text("Daily activity",color=Ink,fontSize=18.sp,fontWeight=FontWeight.Bold)
+    Text("Steps: ${daySteps?.count?.toString()?: "—"}  ·  Meals: ${dayFood.size}  ·  Workouts: ${dayWorkouts.size}",color=Muted,fontSize=14.sp)
+    daySteps?.let{Text("Step goal: ${it.goal} · ${(it.count*100/it.goal.coerceAtLeast(1)).coerceAtMost(999)}%",color=Muted,fontSize=13.sp)}
+   }}
+   if(dayTasks.isNotEmpty())item{Panel{Text("Tasks due",color=Ink,fontSize=18.sp,fontWeight=FontWeight.Bold);dayTasks.forEach{Text("${if(it.isDone)"✓" else "○"}  ${it.title}",color=Muted,fontSize=14.sp)}}}
+   if(dayFood.isNotEmpty())item{Panel{Text("Nutrition",color=Ink,fontSize=18.sp,fontWeight=FontWeight.Bold);Text("${dayFood.sumOf{it.calories}.toInt()} kcal · Б ${dayFood.sumOf{it.protein}.toInt()} г · Ж ${dayFood.sumOf{it.fat}.toInt()} г · У ${dayFood.sumOf{it.carbs}.toInt()} г",color=Muted,fontSize=14.sp);dayFood.forEach{Text("• ${it.mealType}: ${it.title} · ${it.amountGrams.toInt()} г · ${it.calories.toInt()} kcal",color=Muted,fontSize=13.sp)}}}
+   if(dayWorkouts.isNotEmpty())item{Panel{Text("Workouts",color=Ink,fontSize=18.sp,fontWeight=FontWeight.Bold);dayWorkouts.forEach{Text("• ${it.title} · ${it.durationMinutes} min · ${it.caloriesBurned} kcal",color=Muted,fontSize=14.sp);if(it.notes.isNotBlank())Text(it.notes,color=Muted,fontSize=13.sp)}}}
+   if(dayDiary!=null)item{Panel{Text("Diary",color=Ink,fontSize=18.sp,fontWeight=FontWeight.Bold);Text("${dayDiary.title.ifBlank{"Daily entry"}}  ${dayDiary.mood}",color=Muted,fontSize=15.sp);if(dayDiary.body.isNotBlank())Text(dayDiary.body,color=Muted,fontSize=14.sp,maxLines=5)}}
+   if(dayTasks.isEmpty()&&dayFood.isEmpty()&&dayWorkouts.isEmpty()&&daySteps==null&&dayDiary==null&&dayLogs.isEmpty())item{Empty("A quiet day","There are no saved records for this date yet.")}
+  }
  }
 }
