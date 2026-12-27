@@ -57,6 +57,14 @@ jobs:
           set -euo pipefail
           "$SDKMANAGER" --install "platform-tools" "platforms;android-35" "build-tools;35.0.0"
 
+      - name: Bundle Bad Script font (Latin + Cyrillic)
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p app/src/main/res/font
+          curl -fL --retry 3 "https://raw.githubusercontent.com/alexeiva/badscript/master/fonts/ttf/BadScript-Regular.ttf" -o app/src/main/res/font/bad_script.ttf
+          curl -fL --retry 3 "https://raw.githubusercontent.com/alexeiva/badscript/master/OFL.txt" -o app/src/main/res/font/bad_script_license.txt
+
       - name: Build debug APK
         run: gradle --no-daemon assembleDebug
 
