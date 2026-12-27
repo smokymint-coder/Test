@@ -101,7 +101,7 @@ private enum class Tab(val label:String){Today("Today"),Habits("Habits"),Commitm
     Tab.Stats->StatsScreen(habits,allHabitLogs,tasks,commitments,nutrition,workouts,steps)
     Tab.Health->HealthScreen(steps,nutrition,workouts,day,dao,{count,goal->scope.launch{dao.saveSteps(StepEntry(dayKey=day,count=count,goal=goal))}},{meal->scope.launch{dao.addNutritionEntry(meal)}},{meal->scope.launch{dao.updateNutritionEntry(meal)}},{workout,exercises,photos->scope.launch{val id=dao.addWorkout(workout);exercises.forEach{dao.addWorkoutExercise(it.copy(workoutId=id))};photos.forEach{dao.addAttachment(MediaAttachment(ownerType="workout",ownerId=id,uri=it.toString()))}}},{entry->scope.launch{dao.deleteNutritionEntry(entry)}},{entry->scope.launch{dao.deleteAttachmentsForOwner("workout",entry.id);dao.deleteWorkout(entry)}})
     Tab.Diary->DiaryScreen(day,diaryEntries,dao,{entry,photos->scope.launch{val id=dao.saveDiaryEntry(entry);photos.forEach{dao.addAttachment(MediaAttachment(ownerType="diary",ownerId=id,uri=it.toString()))}}})
-    Tab.Calendar->CalendarScreen(habits,allHabitLogs,tasks,commitments,nutrition,workouts,diaryEntries,steps)
+    Tab.Calendar->CalendarScreen(habits,allHabitLogs,tasks,commitments,nutrition,workouts,diaryEntries,steps,dao)
     Tab.More->MoreScreen({tab=Tab.Tasks},{tab=Tab.Commitments},{tab=Tab.Stats},{tab=Tab.Calendar},darkMode,onDarkMode)
    }
   }
@@ -434,7 +434,7 @@ private fun elapsed(start:Long,pausedDuration:Long=0L,pausedAt:Long?=null,active
  if(bitmap!=null) androidx.compose.foundation.Image(bitmap=bitmap!!,contentDescription="Attached photo",modifier=Modifier.size(92.dp).clip(RoundedCornerShape(14.dp)),contentScale=ContentScale.Crop)
  else Box(Modifier.size(92.dp).background(MaterialTheme.colorScheme.surfaceVariant,RoundedCornerShape(14.dp)),contentAlignment=Alignment.Center){Icon(Icons.Default.BrokenImage,null,tint=Muted)}
 }
-@Composable private fun CalendarScreen(habits:List<Habit>,logs:List<HabitLog>,tasks:List<TrackerTask>,commitments:List<Commitment>,nutrition:List<NutritionEntry>,workouts:List<WorkoutEntry>,diary:List<DiaryEntry>,steps:List<StepEntry>){
+@Composable private fun CalendarScreen(habits:List<Habit>,logs:List<HabitLog>,tasks:List<TrackerTask>,commitments:List<Commitment>,nutrition:List<NutritionEntry>,workouts:List<WorkoutEntry>,diary:List<DiaryEntry>,steps:List<StepEntry>,dao:TrackerDao){
  val formatter=remember{SimpleDateFormat("yyyy-MM-dd",Locale.US)}
  var selectedDay by remember{mutableStateOf(formatter.format(Date()))}
  fun moveDay(offset:Int){val parsed=formatter.parse(selectedDay)?:Date();val cal=Calendar.getInstance().apply{time=parsed;add(Calendar.DAY_OF_YEAR,offset)};selectedDay=formatter.format(cal.time)}
@@ -445,6 +445,7 @@ private fun elapsed(start:Long,pausedDuration:Long=0L,pausedAt:Long?=null,active
  val dayWorkouts=workouts.filter{it.dayKey==selectedDay}
  val daySteps=steps.firstOrNull{it.dayKey==selectedDay}
  val dayDiary=diary.firstOrNull{it.dayKey==selectedDay}
+ val dayPhotos by dao.observeDayAttachments(selectedDay).collectAsStateWithLifecycle(emptyList())
  val completedHabits=habits.count{h->(dayLogs.firstOrNull{it.habitId==h.id}?.count?:0)>=h.target}
  Column(Modifier.fillMaxSize()){
   Header("YOUR HISTORY","Calendar","Choose a day to see your activity.")
@@ -479,6 +480,7 @@ private fun elapsed(start:Long,pausedDuration:Long=0L,pausedAt:Long?=null,active
    if(dayFood.isNotEmpty())item{Panel{Text("Nutrition",color=Ink,fontSize=18.sp,fontWeight=FontWeight.Bold);Text("${dayFood.sumOf{it.calories}.toInt()} kcal · Б ${dayFood.sumOf{it.protein}.toInt()} г · Ж ${dayFood.sumOf{it.fat}.toInt()} г · У ${dayFood.sumOf{it.carbs}.toInt()} г",color=Muted,fontSize=14.sp);dayFood.forEach{Text("• ${it.mealType}: ${it.title} · ${it.amountGrams.toInt()} г · ${it.calories.toInt()} kcal",color=Muted,fontSize=13.sp)}}}
    if(dayWorkouts.isNotEmpty())item{Panel{Text("Workouts",color=Ink,fontSize=18.sp,fontWeight=FontWeight.Bold);dayWorkouts.forEach{Text("• ${it.title} · ${it.durationMinutes} min · ${it.caloriesBurned} kcal",color=Muted,fontSize=14.sp);if(it.notes.isNotBlank())Text(it.notes,color=Muted,fontSize=13.sp)}}}
    if(dayDiary!=null)item{Panel{Text("Diary",color=Ink,fontSize=18.sp,fontWeight=FontWeight.Bold);Text("${dayDiary.title.ifBlank{"Daily entry"}}  ${dayDiary.mood}",color=Muted,fontSize=15.sp);if(dayDiary.body.isNotBlank())Text(dayDiary.body,color=Muted,fontSize=14.sp,maxLines=5)}}
+   if(dayPhotos.isNotEmpty())item{Panel{Text("Photos",color=Ink,fontSize=18.sp,fontWeight=FontWeight.Bold);AttachmentGallery(dayPhotos)}}
    if(dayTasks.isEmpty()&&dayFood.isEmpty()&&dayWorkouts.isEmpty()&&daySteps==null&&dayDiary==null&&dayLogs.isEmpty())item{Empty("A quiet day","There are no saved records for this date yet.")}
   }
  }
