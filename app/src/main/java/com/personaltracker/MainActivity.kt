@@ -2,6 +2,7 @@ package com.personaltracker
 import android.os.Bundle
 import android.net.Uri
 import android.graphics.BitmapFactory
+import android.widget.Toast
 import android.app.Activity
 import android.content.SharedPreferences
 import androidx.security.crypto.EncryptedSharedPreferences
