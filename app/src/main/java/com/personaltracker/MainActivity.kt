@@ -1,5 +1,7 @@
 package com.personaltracker
 import android.os.Bundle
+import android.os.Build
+import android.Manifest
 import android.net.Uri
 import android.graphics.BitmapFactory
 import android.widget.Toast
@@ -39,6 +41,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import com.google.zxing.integration.android.IntentIntegrator
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.personaltracker.data.*
+import com.personaltracker.reminders.TaskReminderScheduler
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.Dispatchers
@@ -90,6 +93,7 @@ private enum class Tab(val label:String){Today("Today"),Habits("Habits"),Commitm
  val logs by dao.observeLogs(day).collectAsStateWithLifecycle(emptyList())
   val allHabitLogs by dao.observeAllLogs().collectAsStateWithLifecycle(emptyList())
  val scope= rememberCoroutineScope()
+ val appContext=LocalContext.current.applicationContext
  fun check(h:Habit){scope.launch{val old=dao.getLog(h.id,day);dao.saveLog(HabitLog(id=old?.id?:0,habitId=h.id,dayKey=day,count=minOf(h.target,(old?.count?:0)+1)))}}
  Scaffold(containerColor=MaterialTheme.colorScheme.background,bottomBar={NavigationBar(containerColor=MaterialTheme.colorScheme.surface,tonalElevation=8.dp){val visible=listOf(Tab.Today,Tab.Habits,Tab.Health,Tab.Diary,Tab.More);val icons=listOf(Icons.Default.Today,Icons.Default.CheckCircle,Icons.Default.Favorite,Icons.Default.MenuBook,Icons.Default.MoreHoriz);visible.forEachIndexed{i,t->NavigationBarItem(selected=tab==t,onClick={tab=t},icon={Icon(icons[i],null)},label={Text(t.label,fontSize=12.sp,maxLines=1,softWrap=false)},colors=NavigationBarItemDefaults.colors(selectedIconColor=Violet,indicatorColor=Violet.copy(alpha=.12f),selectedTextColor=Violet))}}}){p->
   Column(Modifier.fillMaxSize().padding(p)){
@@ -97,7 +101,7 @@ private enum class Tab(val label:String){Today("Today"),Habits("Habits"),Commitm
     Tab.Today->TodayScreen(habits,logs,tasks,commitments,{tab=it},{check(it)},{t,d->scope.launch{dao.setTaskDone(t.id,d)}})
     Tab.Habits->HabitsScreen(habits,logs,day,{n,g,r,u->scope.launch{dao.addHabit(Habit(title=n,target=g,period=r,unit=u))}},{check(it)},{scope.launch{dao.deleteHabit(it)}},{habit->scope.launch{dao.updateHabit(habit)}})
     Tab.Commitments->CommitmentsScreen(commitments,{n,note->scope.launch{dao.addCommitment(Commitment(title=n,note=note))}},{c->scope.launch{if(c.isActive)dao.pauseCommitment(c.id,System.currentTimeMillis()) else dao.resumeCommitment(c.id,System.currentTimeMillis())}},{c->scope.launch{dao.deleteCommitment(c)}})
-    Tab.Tasks->TasksScreen(tasks,notes,dao,{n,priority,dueAt->scope.launch{dao.addTask(TrackerTask(title=n,priority=priority,dueAt=dueAt))}},{t,d->scope.launch{dao.setTaskDone(t.id,d)}},{t->scope.launch{dao.deleteTask(t)}},{t->scope.launch{dao.updateTask(t)}},{n->scope.launch{dao.addNote(TrackerNote(title=n))}},{n->scope.launch{dao.deleteNote(n)}},{n,text->scope.launch{dao.addChecklistItem(ChecklistItem(noteId=n,text=text))}},{item,checked->scope.launch{dao.setChecklistItemChecked(item.id,checked)}},{item->scope.launch{dao.deleteChecklistItem(item)}})
+    Tab.Tasks->TasksScreen(tasks,notes,dao,{n,priority,dueAt->scope.launch{val task=TrackerTask(title=n,priority=priority,dueAt=dueAt);val id=dao.addTask(task);TaskReminderScheduler.schedule(appContext,task.copy(id=id))}},{t,d->scope.launch{dao.setTaskDone(t.id,d);if(d)TaskReminderScheduler.cancel(appContext,t.id) else TaskReminderScheduler.schedule(appContext,t.copy(isDone=false))}},{t->scope.launch{TaskReminderScheduler.cancel(appContext,t.id);dao.deleteTask(t)}},{t->scope.launch{dao.updateTask(t);TaskReminderScheduler.schedule(appContext,t)}},{n->scope.launch{dao.addNote(TrackerNote(title=n))}},{n->scope.launch{dao.deleteNote(n)}},{n,text->scope.launch{dao.addChecklistItem(ChecklistItem(noteId=n,text=text))}},{item,checked->scope.launch{dao.setChecklistItemChecked(item.id,checked)}},{item->scope.launch{dao.deleteChecklistItem(item)}})
     Tab.Stats->StatsScreen(habits,allHabitLogs,tasks,commitments,nutrition,workouts,steps)
     Tab.Health->HealthScreen(steps,nutrition,workouts,day,dao,{count,goal->scope.launch{dao.saveSteps(StepEntry(dayKey=day,count=count,goal=goal))}},{meal->scope.launch{dao.addNutritionEntry(meal)}},{meal->scope.launch{dao.updateNutritionEntry(meal)}},{workout,exercises,photos->scope.launch{val id=dao.addWorkout(workout);exercises.forEach{dao.addWorkoutExercise(it.copy(workoutId=id))};photos.forEach{dao.addAttachment(MediaAttachment(ownerType="workout",ownerId=id,uri=it.toString()))}}},{workout->scope.launch{dao.updateWorkout(workout)}},{entry->scope.launch{dao.deleteNutritionEntry(entry)}},{entry->scope.launch{dao.deleteAttachmentsForOwner("workout",entry.id);dao.deleteWorkout(entry)}})
     Tab.Diary->DiaryScreen(day,diaryEntries,dao,{entry,photos->scope.launch{val id=dao.saveDiaryEntry(entry);photos.forEach{dao.addAttachment(MediaAttachment(ownerType="diary",ownerId=id,uri=it.toString()))}}})
@@ -260,6 +264,7 @@ private fun elapsed(start:Long,pausedDuration:Long=0L,pausedAt:Long?=null,active
  val context=LocalContext.current
  val scope=rememberCoroutineScope()
  val activity=context as? Activity
+ val notificationPermissionLauncher=rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()){granted->Toast.makeText(context,if(granted)"Reminders enabled" else "Notifications are disabled",Toast.LENGTH_SHORT).show()}
  val exportLauncher=rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")){uri->
   if(uri!=null)scope.launch{
    runCatching{
@@ -294,6 +299,7 @@ private fun elapsed(start:Long,pausedDuration:Long=0L,pausedAt:Long?=null,active
  Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())){Header("YOUR SPACE","More","Everything else, neatly in one place.")
   Panel{Row(verticalAlignment=Alignment.CenterVertically){Column(Modifier.weight(1f)){Text("Appearance",color=Ink,fontSize=19.sp);Text(if(darkMode)"Forest Night theme" else "Warm Botanical light theme",color=Muted,fontSize=14.sp)};Switch(checked=darkMode,onCheckedChange=onDarkMode)}}
   listOf("Tasks and notes" to tasks,"Commitments" to commitments,"Calendar" to calendar,"Statistics" to stats).forEach{(label,action)->Panel{Row(Modifier.fillMaxWidth().clickable{action()},verticalAlignment=Alignment.CenterVertically){Text(label,Modifier.weight(1f),color=Ink,fontSize=19.sp);Icon(Icons.Default.ChevronRight,null,tint=Violet)}}}
+  Panel{Text("Task reminders",color=Ink,fontSize=19.sp,fontWeight=FontWeight.Bold);Text("Liora can remind you at 9:00 on the due date.",color=Muted,fontSize=14.sp);OutlinedButton(onClick={if(Build.VERSION.SDK_INT>=33)notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS) else Toast.makeText(context,"Notifications are available in Android settings",Toast.LENGTH_SHORT).show()}){Icon(Icons.Default.NotificationsActive,null);Text(" Enable notifications")}}
   Panel{Text("Backup & restore",color=Ink,fontSize=19.sp,fontWeight=FontWeight.Bold);Text("Save or restore your local Liora database. Keep backup files somewhere safe.",color=Muted,fontSize=14.sp);Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){Button(onClick={exportLauncher.launch("liora-backup.db")},modifier=Modifier.weight(1f)){Icon(Icons.Default.SaveAlt,null);Text(" Backup")};OutlinedButton(onClick={importLauncher.launch(arrayOf("application/octet-stream","application/x-sqlite3","*/*"))},modifier=Modifier.weight(1f)){Icon(Icons.Default.Restore,null);Text(" Restore")}};Text("Note: photo files stored outside the database are not bundled in this database backup.",color=Muted,fontSize=12.sp)}
  }
 }
