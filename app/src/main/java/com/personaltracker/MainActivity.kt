@@ -17,6 +17,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.font.Font
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -26,6 +29,7 @@ import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
 import java.util.*
 
+private val ScriptFont=FontFamily(Font(R.font.bad_script))
 private val Ink=Color(0xFF26364A); private val Muted=Color(0xFF78879A); private val Paper=Color(0xFFF3F7FF); private val Violet=Color(0xFF8276D8); private val Mint=Color(0xFF6EAD91); private val Coral=Color(0xFFE99A83)
 class MainActivity:ComponentActivity(){
  override fun onCreate(savedInstanceState:Bundle?){super.onCreate(savedInstanceState);val dao=TrackerDatabase.get(this).dao();setContent{MaterialTheme(colorScheme=lightColorScheme(primary=Violet,secondary=Mint,tertiary=Coral,background=Paper,surface=Color.White,onSurface=Ink)){TrackerApp(dao)}}}
@@ -35,6 +39,7 @@ private enum class Tab(val label:String){Today("Today"),Habits("Habits"),Commitm
  var tab by remember{mutableStateOf(Tab.Today)}
  val habits by dao.observeHabits().collectAsStateWithLifecycle(emptyList())
  val tasks by dao.observeTasks().collectAsStateWithLifecycle(emptyList())
+ val notes by dao.observeNotes().collectAsStateWithLifecycle(emptyList())
  val commitments by dao.observeCommitments().collectAsStateWithLifecycle(emptyList())
  val day=remember{SimpleDateFormat("yyyy-MM-dd",Locale.US).format(Date())}
  val logs by dao.observeLogs(day).collectAsStateWithLifecycle(emptyList())
@@ -46,13 +51,13 @@ private enum class Tab(val label:String){Today("Today"),Habits("Habits"),Commitm
     Tab.Today->TodayScreen(habits,logs,tasks,commitments,{tab=it},{check(it)},{t,d->scope.launch{dao.setTaskDone(t.id,d)}})
     Tab.Habits->HabitsScreen(habits,logs,day,{n,g,r,u->scope.launch{dao.addHabit(Habit(title=n,target=g,period=r,unit=u))}},{check(it)},{scope.launch{dao.deleteHabit(it)}})
     Tab.Commitments->CommitmentsScreen(commitments,{n,note->scope.launch{dao.addCommitment(Commitment(title=n,note=note))}},{c->scope.launch{dao.setCommitmentActive(c.id,!c.isActive)}},{c->scope.launch{dao.deleteCommitment(c)}})
-    Tab.Tasks->TasksScreen(tasks,{n,priority->scope.launch{dao.addTask(TrackerTask(title=n,priority=priority))}},{t,d->scope.launch{dao.setTaskDone(t.id,d)}},{t->scope.launch{dao.deleteTask(t)}})
+    Tab.Tasks->TasksScreen(tasks,notes,dao,{n,priority->scope.launch{dao.addTask(TrackerTask(title=n,priority=priority))}},{t,d->scope.launch{dao.setTaskDone(t.id,d)}},{t->scope.launch{dao.deleteTask(t)}},{n->scope.launch{dao.addNote(TrackerNote(title=n))}},{n->scope.launch{dao.deleteNote(n)}},{n,text->scope.launch{dao.addChecklistItem(ChecklistItem(noteId=n,text=text))}},{item,checked->scope.launch{dao.setChecklistItemChecked(item.id,checked)}},{item->scope.launch{dao.deleteChecklistItem(item)}})
     Tab.Stats->StatsScreen(habits,logs,tasks,commitments)
    }
   }
  }
 }
-@Composable private fun Header(kicker:String,title:String,subtitle:String?=null){Column(Modifier.fillMaxWidth().padding(horizontal=22.dp,vertical=20.dp)){Text(kicker.uppercase(),color=Mint,fontSize=10.sp,fontWeight=FontWeight.Bold,letterSpacing=1.8.sp);Text(title,color=Ink,fontSize=32.sp,fontWeight=FontWeight.Bold,letterSpacing=(-.7).sp);if(subtitle!=null)Text(subtitle,color=Muted,fontSize=13.sp)}}
+@Composable private fun Header(kicker:String,title:String,subtitle:String?=null){Column(Modifier.fillMaxWidth().padding(horizontal=22.dp,vertical=20.dp)){Text(kicker.uppercase(),color=Mint,fontSize=10.sp,fontWeight=FontWeight.Bold,letterSpacing=1.8.sp);Text(title,color=Ink,fontSize=32.sp,fontWeight=FontWeight.Bold,fontFamily=ScriptFont,letterSpacing=(-.3).sp);if(subtitle!=null)Text(subtitle,color=Muted,fontSize=13.sp)}}
 @Composable private fun Panel(content:@Composable ColumnScope.()->Unit){Column(Modifier.fillMaxWidth().padding(horizontal=16.dp,vertical=7.dp).background(Color.White.copy(alpha=.96f),RoundedCornerShape(26.dp)).border(1.dp,Color(0xFFE7EDF6),RoundedCornerShape(26.dp)).padding(18.dp),content=content)}
 @Composable private fun Section(title:String,action:String,onClick:()->Unit){Row(Modifier.fillMaxWidth().padding(start=22.dp,end=22.dp,top=12.dp,bottom=3.dp),verticalAlignment=Alignment.CenterVertically){Text(title,Modifier.weight(1f),color=Ink,fontSize=18.sp,fontWeight=FontWeight.Bold);TextButton(onClick=onClick){Text(action,color=Violet)}}}
 @Composable private fun Empty(title:String,body:String){Column(Modifier.fillMaxWidth().padding(horizontal=22.dp,vertical=5.dp)){Text(title,color=Ink,fontWeight=FontWeight.SemiBold);Text(body,color=Muted,fontSize=12.sp)}}
@@ -61,7 +66,7 @@ private enum class Tab(val label:String){Today("Today"),Habits("Habits"),Commitm
  val now=Calendar.getInstance(); val hour=now.get(Calendar.HOUR_OF_DAY); val greeting=when(hour){in 5..11->"Good morning";in 12..16->"Good afternoon";in 17..21->"Good evening";else->"Good night"}; val date=SimpleDateFormat("EEEE, d MMMM",Locale.getDefault()).format(now.time)
  LazyColumn(contentPadding=PaddingValues(bottom=22.dp)){
   item{Box(Modifier.fillMaxWidth().padding(horizontal=16.dp,vertical=7.dp).background(Brush.linearGradient(listOf(Color(0xFFEAF3E9),Color(0xFFF4F5E9),Color(0xFFF8F1E8))),RoundedCornerShape(30.dp)).border(1.dp,Color.White,RoundedCornerShape(30.dp)).padding(21.dp)){
-   Column {Row(verticalAlignment=Alignment.CenterVertically){Column(Modifier.weight(1f)){Text("YOUR PERSONAL SPACE",color=Color(0xFF718B7D),fontSize=10.sp,fontWeight=FontWeight.Bold,letterSpacing=1.6.sp);Text("$greeting!",color=Color(0xFF344C69),fontSize=27.sp,fontWeight=FontWeight.Bold);Text(date.replaceFirstChar{it.uppercase()},color=Color(0xFF657D98),fontSize=12.sp)};Box(Modifier.size(64.dp).background(Color.White.copy(alpha=.58f),CircleShape),contentAlignment=Alignment.Center){Text("🌿",fontSize=30.sp)}}
+   Column {Row(verticalAlignment=Alignment.CenterVertically){Column(Modifier.weight(1f)){Text("YOUR PERSONAL SPACE",color=Color(0xFF718B7D),fontSize=10.sp,fontWeight=FontWeight.Bold,letterSpacing=1.6.sp);Text("$greeting!",color=Color(0xFF344C69),fontSize=29.sp,fontWeight=FontWeight.Bold,fontFamily=ScriptFont);Text(date.replaceFirstChar{it.uppercase()},color=Color(0xFF657D98),fontSize=12.sp)};Box(Modifier.size(64.dp).background(Color.White.copy(alpha=.58f),CircleShape),contentAlignment=Alignment.Center){Text("🌿",fontSize=30.sp)}}
     Spacer(Modifier.height(13.dp))
     Row(Modifier.fillMaxWidth().background(Color.White.copy(alpha=.76f),RoundedCornerShape(20.dp)).padding(15.dp),verticalAlignment=Alignment.CenterVertically){Column(Modifier.weight(1f)){Text("Your daily progress",color=Muted,fontSize=12.sp);Text("$done of ${habits.size} habits",color=Ink,fontSize=21.sp,fontWeight=FontWeight.Bold);Spacer(Modifier.height(8.dp));LinearProgressIndicator(progress={if(habits.isEmpty())0f else done.toFloat()/habits.size},modifier=Modifier.fillMaxWidth().height(7.dp),color=Mint,trackColor=Color(0xFFE5EFE8))};Spacer(Modifier.width(12.dp));Box(Modifier.size(58.dp).background(Color(0xFFE8F2E9),CircleShape),contentAlignment=Alignment.Center){Text(if(habits.isEmpty())"—" else "${done*100/habits.size}%",color=Color(0xFF4F9274),fontWeight=FontWeight.Bold,fontSize=16.sp)}}
    };Text("✦",Modifier.align(Alignment.TopEnd).padding(top=8.dp,end=85.dp),color=Color.White,fontSize=22.sp)
@@ -95,12 +100,48 @@ private enum class Tab(val label:String){Today("Today"),Habits("Habits"),Commitm
  LazyColumn{if(items.isEmpty())item{Empty("Nothing here yet","Add a commitment to start its counter.")};items(items,key={it.id}){c->Panel{Row(verticalAlignment=Alignment.CenterVertically){Column(Modifier.weight(1f)){Text(c.title,color=Ink,fontWeight=FontWeight.Bold,fontSize=17.sp);Text(if(c.isActive)"Started ${SimpleDateFormat("d MMM yyyy",Locale.getDefault()).format(Date(c.startedAt))}" else "Paused",color=Muted,fontSize=12.sp)};IconButton(onClick={toggle(c)}){Icon(if(c.isActive)Icons.Default.PauseCircle else Icons.Default.PlayCircle,null,tint=Violet)};IconButton(onClick={delete(c)}){Icon(Icons.Default.DeleteOutline,null,tint=Muted)}};if(c.isActive)Text(elapsed(c.startedAt),color=Violet,fontSize=24.sp,fontWeight=FontWeight.Bold);if(c.note.isNotBlank())Text(c.note,color=Muted,fontSize=12.sp)}}}}
  if(show){var title by remember{mutableStateOf("")};var note by remember{mutableStateOf("")};AlertDialog(onDismissRequest={show=false},title={Text("New commitment")},text={Column{OutlinedTextField(title,{title=it},label={Text("What are you committing to?")});OutlinedTextField(note,{note=it},label={Text("Note (optional)")})}},confirmButton={TextButton(onClick={if(title.isNotBlank()){add(title.trim(),note.trim());show=false}}){Text("Start")}},dismissButton={TextButton(onClick={show=false}){Text("Cancel")}})}
 }
-@Composable private fun TasksScreen(tasks:List<TrackerTask>,add:(String,String)->Unit,done:(TrackerTask,Boolean)->Unit,delete:(TrackerTask)->Unit){
+@Composable private fun TasksScreen(
+ tasks:List<TrackerTask>,notes:List<TrackerNote>,dao:TrackerDao,
+ add:(String,String)->Unit,done:(TrackerTask,Boolean)->Unit,delete:(TrackerTask)->Unit,
+ addNote:(String)->Unit,deleteNote:(TrackerNote)->Unit,addItem:(Long,String)->Unit,
+ checkItem:(ChecklistItem,Boolean)->Unit,deleteItem:(ChecklistItem)->Unit
+){
+ var page by remember{mutableStateOf("Tasks")}
+ Column(Modifier.fillMaxSize()){
+  Row(verticalAlignment=Alignment.CenterVertically){Box(Modifier.weight(1f)){Header("CLEAR YOUR MIND",if(page=="Tasks")"Tasks" else "Notes",if(page=="Tasks")"${tasks.count{!it.isDone}} tasks remaining" else "Thoughts, lists and little things to remember.")};}
+  Row(Modifier.padding(horizontal=18.dp, vertical=4.dp),horizontalArrangement=Arrangement.spacedBy(8.dp)){
+   FilterChip(page=="Tasks",{page="Tasks"},label={Text("Tasks")})
+   FilterChip(page=="Notes",{page="Notes"},label={Text("Notes")})
+  }
+  if(page=="Tasks"){
+   TaskListContent(tasks,done,delete,add)
+  }else{
+   NotesContent(notes,dao,addNote,deleteNote,addItem,checkItem,deleteItem)
+  }
+ }
+}
+@Composable private fun TaskListContent(tasks:List<TrackerTask>,done:(TrackerTask,Boolean)->Unit,delete:(TrackerTask)->Unit,add:(String,String)->Unit){
  var show by remember{mutableStateOf(false)};var filter by remember{mutableStateOf("All")}
- Column(Modifier.fillMaxSize()){Row(verticalAlignment=Alignment.CenterVertically){Box(Modifier.weight(1f)){Header("CLEAR YOUR MIND","Tasks","${tasks.count{!it.isDone}} tasks remaining")};IconButton(onClick={show=true},modifier=Modifier.padding(end=14.dp).background(Violet,CircleShape)){Icon(Icons.Default.Add,null,tint=Color.White)}}
  Row(Modifier.padding(horizontal=18.dp),horizontalArrangement=Arrangement.spacedBy(7.dp)){listOf("All","Open","Done").forEach{FilterChip(filter==it,{filter=it},label={Text(it)})}}
- LazyColumn{val visible=tasks.filter{filter=="All"||(filter=="Open"&&!it.isDone)||(filter=="Done"&&it.isDone)};if(visible.isEmpty())item{Empty("All clear","Add a task whenever something comes to mind.")};items(visible,key={it.id}){t->Row(Modifier.fillMaxWidth().padding(horizontal=17.dp,vertical=5.dp).background(Color.White,RoundedCornerShape(16.dp)).padding(9.dp),verticalAlignment=Alignment.CenterVertically){Checkbox(t.isDone,{done(t,it)},colors=CheckboxDefaults.colors(checkedColor=Mint));Column(Modifier.weight(1f)){Text(t.title,color=if(t.isDone)Muted else Ink,fontWeight=FontWeight.Medium);Text(t.priority+" · Inbox",color=Muted,fontSize=11.sp)};IconButton(onClick={delete(t)}){Icon(Icons.Default.DeleteOutline,null,tint=Muted)}}}}}
+ LazyColumn{val visible=tasks.filter{filter=="All"||(filter=="Open"&&!it.isDone)||(filter=="Done"&&it.isDone)};if(visible.isEmpty())item{Empty("All clear","Add a task whenever something comes to mind.")};items(visible,key={it.id}){t->Row(Modifier.fillMaxWidth().padding(horizontal=17.dp,vertical=5.dp).background(Color.White,RoundedCornerShape(16.dp)).padding(9.dp),verticalAlignment=Alignment.CenterVertically){Checkbox(t.isDone,{done(t,it)},colors=CheckboxDefaults.colors(checkedColor=Mint));Column(Modifier.weight(1f)){Text(t.title,color=if(t.isDone)Muted else Ink,fontWeight=FontWeight.Medium,textDecoration=if(t.isDone)TextDecoration.LineThrough else TextDecoration.None);Text(t.priority+" · Inbox",color=Muted,fontSize=11.sp)};IconButton(onClick={delete(t)}){Icon(Icons.Default.DeleteOutline,null,tint=Muted)}}}}
  if(show){var title by remember{mutableStateOf("")};var priority by remember{mutableStateOf("Normal")};AlertDialog(onDismissRequest={show=false},title={Text("New task")},text={Column{OutlinedTextField(title,{title=it},label={Text("Task")});Row(horizontalArrangement=Arrangement.spacedBy(5.dp)){listOf("Low","Normal","High").forEach{FilterChip(priority==it,{priority=it},label={Text(it)})}};Text("New tasks are saved to your inbox.",color=Muted,fontSize=11.sp)}},confirmButton={TextButton(onClick={if(title.isNotBlank()){add(title.trim(),priority);show=false}}){Text("Add task")}},dismissButton={TextButton(onClick={show=false}){Text("Cancel")}})}
+}
+@Composable private fun NotesContent(notes:List<TrackerNote>,dao:TrackerDao,addNote:(String)->Unit,deleteNote:(TrackerNote)->Unit,addItem:(Long,String)->Unit,checkItem:(ChecklistItem,Boolean)->Unit,deleteItem:(ChecklistItem)->Unit){
+ var show by remember{mutableStateOf(false)}
+ Row(Modifier.fillMaxWidth().padding(horizontal=18.dp,vertical=5.dp),verticalAlignment=Alignment.CenterVertically){Text("Your lists",Modifier.weight(1f),color=Muted,fontSize=12.sp);FilledTonalButton(onClick={show=true}){Icon(Icons.Default.Add,null);Spacer(Modifier.width(5.dp));Text("New list")}}
+ LazyColumn(contentPadding=PaddingValues(bottom=20.dp)){if(notes.isEmpty())item{Empty("A place for your thoughts ✎","Create a list, add items and tick them off as you go.")};items(notes,key={it.id}){note->
+  val entries by dao.observeChecklistItems(note.id).collectAsStateWithLifecycle(emptyList())
+  var newItem by remember(note.id){mutableStateOf("")}
+  Panel{
+   Row(verticalAlignment=Alignment.CenterVertically){Text(note.title,Modifier.weight(1f),fontFamily=ScriptFont,fontSize=24.sp,color=Ink);IconButton(onClick={deleteNote(note)}){Icon(Icons.Default.DeleteOutline,null,tint=Muted)}}
+   if(entries.isEmpty())Text("Add the first item to this list",color=Muted,fontSize=12.sp)
+   entries.forEach{item->Row(verticalAlignment=Alignment.CenterVertically){Checkbox(item.isChecked,{checkItem(item,it)},colors=CheckboxDefaults.colors(checkedColor=Mint));Text(item.text,Modifier.weight(1f),color=if(item.isChecked)Muted else Ink,textDecoration=if(item.isChecked)TextDecoration.LineThrough else TextDecoration.None);IconButton(onClick={deleteItem(item)}){Icon(Icons.Default.Close,null,tint=Muted)}}}
+   Row(verticalAlignment=Alignment.CenterVertically){OutlinedTextField(newItem,{newItem=it},modifier=Modifier.weight(1f),placeholder={Text("Add an item…")},singleLine=true);IconButton(onClick={if(newItem.isNotBlank()){addItem(note.id,newItem.trim());newItem=""}},enabled=newItem.isNotBlank()){Icon(Icons.Default.AddCircle,null,tint=Mint)}}
+   val checked=entries.count{it.isChecked}
+   if(entries.isNotEmpty())Text("$checked of ${entries.size} completed",color=Muted,fontSize=11.sp)
+  }
+ }}
+ if(show){var title by remember{mutableStateOf("")};AlertDialog(onDismissRequest={show=false},title={Text("New checklist")},text={OutlinedTextField(title,{title=it},label={Text("List name")},singleLine=true)},confirmButton={TextButton(onClick={if(title.isNotBlank()){addNote(title.trim());show=false}}){Text("Create")}},dismissButton={TextButton(onClick={show=false}){Text("Cancel")}})}
 }
 @Composable private fun StatsScreen(habits:List<Habit>,logs:List<HabitLog>,tasks:List<TrackerTask>,commitments:List<Commitment>){
  Column(Modifier.fillMaxSize()){Header("YOUR PROGRESS","Statistics","A simple overview of where you are.")
