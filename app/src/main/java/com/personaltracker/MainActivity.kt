@@ -99,7 +99,7 @@ private enum class Tab(val label:String){Today("Today"),Habits("Habits"),Commitm
     Tab.Commitments->CommitmentsScreen(commitments,{n,note->scope.launch{dao.addCommitment(Commitment(title=n,note=note))}},{c->scope.launch{if(c.isActive)dao.pauseCommitment(c.id,System.currentTimeMillis()) else dao.resumeCommitment(c.id,System.currentTimeMillis())}},{c->scope.launch{dao.deleteCommitment(c)}})
     Tab.Tasks->TasksScreen(tasks,notes,dao,{n,priority,dueAt->scope.launch{dao.addTask(TrackerTask(title=n,priority=priority,dueAt=dueAt))}},{t,d->scope.launch{dao.setTaskDone(t.id,d)}},{t->scope.launch{dao.deleteTask(t)}},{t->scope.launch{dao.updateTask(t)}},{n->scope.launch{dao.addNote(TrackerNote(title=n))}},{n->scope.launch{dao.deleteNote(n)}},{n,text->scope.launch{dao.addChecklistItem(ChecklistItem(noteId=n,text=text))}},{item,checked->scope.launch{dao.setChecklistItemChecked(item.id,checked)}},{item->scope.launch{dao.deleteChecklistItem(item)}})
     Tab.Stats->StatsScreen(habits,allHabitLogs,tasks,commitments,nutrition,workouts,steps)
-    Tab.Health->HealthScreen(steps,nutrition,workouts,day,dao,{count,goal->scope.launch{dao.saveSteps(StepEntry(dayKey=day,count=count,goal=goal))}},{meal->scope.launch{dao.addNutritionEntry(meal)}},{meal->scope.launch{dao.updateNutritionEntry(meal)}},{workout,exercises,photos->scope.launch{val id=dao.addWorkout(workout);exercises.forEach{dao.addWorkoutExercise(it.copy(workoutId=id))};photos.forEach{dao.addAttachment(MediaAttachment(ownerType="workout",ownerId=id,uri=it.toString()))}}},{entry->scope.launch{dao.deleteNutritionEntry(entry)}},{entry->scope.launch{dao.deleteAttachmentsForOwner("workout",entry.id);dao.deleteWorkout(entry)}})
+    Tab.Health->HealthScreen(steps,nutrition,workouts,day,dao,{count,goal->scope.launch{dao.saveSteps(StepEntry(dayKey=day,count=count,goal=goal))}},{meal->scope.launch{dao.addNutritionEntry(meal)}},{meal->scope.launch{dao.updateNutritionEntry(meal)}},{workout,exercises,photos->scope.launch{val id=dao.addWorkout(workout);exercises.forEach{dao.addWorkoutExercise(it.copy(workoutId=id))};photos.forEach{dao.addAttachment(MediaAttachment(ownerType="workout",ownerId=id,uri=it.toString()))}}}{workout->scope.launch{dao.updateWorkout(workout)}},{entry->scope.launch{dao.deleteNutritionEntry(entry)}},{entry->scope.launch{dao.deleteAttachmentsForOwner("workout",entry.id);dao.deleteWorkout(entry)}})
     Tab.Diary->DiaryScreen(day,diaryEntries,dao,{entry,photos->scope.launch{val id=dao.saveDiaryEntry(entry);photos.forEach{dao.addAttachment(MediaAttachment(ownerType="diary",ownerId=id,uri=it.toString()))}}})
     Tab.Calendar->CalendarScreen(habits,allHabitLogs,tasks,commitments,nutrition,workouts,diaryEntries,steps,dao)
     Tab.More->MoreScreen({tab=Tab.Tasks},{tab=Tab.Commitments},{tab=Tab.Stats},{tab=Tab.Calendar},darkMode,onDarkMode)
@@ -293,7 +293,7 @@ private fun elapsed(start:Long,pausedDuration:Long=0L,pausedAt:Long?=null,active
  }
 }
 
-@Composable private fun HealthScreen(steps:List<StepEntry>,nutrition:List<NutritionEntry>,workouts:List<WorkoutEntry>,day:String,dao:TrackerDao,saveSteps:(Int,Int)->Unit,addMeal:(NutritionEntry)->Unit,updateMeal:(NutritionEntry)->Unit,addWorkout:(WorkoutEntry,List<WorkoutExercise>,List<Uri>)->Unit,deleteMeal:(NutritionEntry)->Unit,deleteWorkout:(WorkoutEntry)->Unit){
+@Composable private fun HealthScreen(steps:List<StepEntry>,nutrition:List<NutritionEntry>,workouts:List<WorkoutEntry>,day:String,dao:TrackerDao,saveSteps:(Int,Int)->Unit,addMeal:(NutritionEntry)->Unit,updateMeal:(NutritionEntry)->Unit,addWorkout:(WorkoutEntry,List<WorkoutExercise>,List<Uri>)->Unit,updateWorkout:(WorkoutEntry)->Unit,deleteMeal:(NutritionEntry)->Unit,deleteWorkout:(WorkoutEntry)->Unit){
  var page by remember{mutableStateOf("Steps")};var stepCount by remember{mutableStateOf("")};var goalText by remember{mutableStateOf("8000")}
  val todaySteps=steps.firstOrNull{it.dayKey==day};val meals=nutrition.filter{it.dayKey==day};val todayWorkouts=workouts.filter{it.dayKey==day}
  Column(Modifier.fillMaxSize()){Header("BODY & ENERGY","Health","Steps, food and movement.")
@@ -304,7 +304,7 @@ private fun elapsed(start:Long,pausedDuration:Long=0L,pausedAt:Long?=null,active
     Panel{Text("Recent days",color=Ink,fontSize=18.sp);steps.sortedByDescending{it.dayKey}.take(14).forEach{Text("${it.dayKey}   ·   ${it.count} / ${it.goal}",color=Muted,fontSize=15.sp)}}
    }
    "Nutrition"->NutritionContent(meals,day,addMeal,updateMeal,deleteMeal,dao)
-   else->WorkoutContent(todayWorkouts,day,dao,addWorkout,deleteWorkout)
+   else->WorkoutContent(todayWorkouts,day,dao,addWorkout,updateWorkout,deleteWorkout)
   }
  }
 }
@@ -391,15 +391,16 @@ private fun elapsed(start:Long,pausedDuration:Long=0L,pausedAt:Long?=null,active
  }},confirmButton={TextButton(onClick={val g=(grams.toDoubleOrNull()?:item.amountGrams).coerceAtLeast(0.1);val k=kcal.toDoubleOrNull()?:0.0;val p=protein.toDoubleOrNull()?:0.0;val f=fat.toDoubleOrNull()?:0.0;val c=carbs.toDoubleOrNull()?:0.0;save(item.copy(title=title.trim().ifBlank{item.title},mealType=mealType,amountGrams=g,calories=k*g/100,protein=p*g/100,fat=f*g/100,carbs=c*g/100))}}){Text("Save")}},dismissButton={TextButton(onClick=close){Text("Cancel")}})
 }
 @Composable private fun MacroProgress(label:String,value:Double,target:Double,unit:String,tint:Color){Column(Modifier.fillMaxWidth().padding(top=10.dp)){Row(verticalAlignment=Alignment.CenterVertically){Text(label,Modifier.weight(1f),color=Ink,fontSize=16.sp,fontWeight=FontWeight.SemiBold);Text("${value.toInt()} / ${target.toInt()} $unit",color=Muted,fontSize=14.sp)};LinearProgressIndicator(progress={(value/target.coerceAtLeast(1.0)).toFloat().coerceIn(0f,1f)},modifier=Modifier.fillMaxWidth().height(7.dp),color=tint,trackColor=MaterialTheme.colorScheme.surfaceVariant);Text("${(target-value).toInt().coerceAtLeast(0)} $unit remaining",color=Muted,fontSize=12.sp,modifier=Modifier.align(Alignment.End))}}
-@Composable private fun WorkoutContent(items:List<WorkoutEntry>,day:String,dao:TrackerDao,add:(WorkoutEntry,List<WorkoutExercise>,List<Uri>)->Unit,delete:(WorkoutEntry)->Unit){
- var show by remember{mutableStateOf(false)}
+@Composable private fun WorkoutContent(items:List<WorkoutEntry>,day:String,dao:TrackerDao,add:(WorkoutEntry,List<WorkoutExercise>,List<Uri>)->Unit,update:(WorkoutEntry)->Unit,delete:(WorkoutEntry)->Unit){
+ var show by remember{mutableStateOf(false)};var editingWorkout by remember{mutableStateOf<WorkoutEntry?>(null)}
  Column(Modifier.fillMaxSize()){
   Row(Modifier.fillMaxWidth().padding(horizontal=18.dp),verticalAlignment=Alignment.CenterVertically){Text("Today's workouts",Modifier.weight(1f),color=Ink,fontSize=20.sp);Button(onClick={show=true}){Icon(Icons.Default.Add,null);Text(" Add")}}
   LazyColumn{if(items.isEmpty())item{Empty("No workouts yet","Log a quick session or add a detailed workout.")};items(items,key={it.id}){w->
    val photos by dao.observeAttachments("workout",w.id).collectAsStateWithLifecycle(emptyList())
-   Panel{Row(verticalAlignment=Alignment.CenterVertically){Column(Modifier.weight(1f)){Text(w.title,color=Ink,fontSize=19.sp);Text("${w.workoutType} · ${w.durationMinutes} min · ${w.caloriesBurned} kcal",color=Muted,fontSize=14.sp);if(w.notes.isNotBlank())Text(w.notes,color=Muted,fontSize=14.sp)};IconButton(onClick={delete(w)}){Icon(Icons.Default.DeleteOutline,null,tint=Muted)}};if(photos.isNotEmpty())AttachmentGallery(photos)}
+   Panel{Row(verticalAlignment=Alignment.CenterVertically){Column(Modifier.weight(1f)){Text(w.title,color=Ink,fontSize=19.sp);Text("${w.workoutType} · ${w.durationMinutes} min · ${w.caloriesBurned} kcal",color=Muted,fontSize=14.sp);if(w.notes.isNotBlank())Text(w.notes,color=Muted,fontSize=14.sp)};IconButton(onClick={editingWorkout=w}){Icon(Icons.Default.Edit,null,tint=Violet)};IconButton(onClick={delete(w)}){Icon(Icons.Default.DeleteOutline,null,tint=Muted)}};if(photos.isNotEmpty())AttachmentGallery(photos)}
   }}
  }
+ if(editingWorkout!=null)EditWorkoutDialog(editingWorkout!!,{editingWorkout=null},{update(it);editingWorkout=null})
  if(show){
   var title by remember{mutableStateOf("")};var type by remember{mutableStateOf("Strength")};var duration by remember{mutableStateOf("")};var calories by remember{mutableStateOf("")};var notes by remember{mutableStateOf("")};var detailed by remember{mutableStateOf(false)};var exercise by remember{mutableStateOf("")};var sets by remember{mutableStateOf("3")};var reps by remember{mutableStateOf("10")};var weight by remember{mutableStateOf("")};var photos by remember{mutableStateOf<List<Uri>>(emptyList())}
   val context=LocalContext.current
@@ -412,6 +413,14 @@ private fun elapsed(start:Long,pausedDuration:Long=0L,pausedAt:Long?=null,active
    if(detailed){OutlinedTextField(exercise,{exercise=it},label={Text("Exercise")});OutlinedTextField(sets,{sets=it},label={Text("Sets")},keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Number));OutlinedTextField(reps,{reps=it},label={Text("Reps")},keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Number));OutlinedTextField(weight,{weight=it},label={Text("Weight, kg")},keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Decimal))}
   }},confirmButton={TextButton(onClick={if(title.isNotBlank()){val ex=if(detailed&&exercise.isNotBlank())listOf(WorkoutExercise(workoutId=0,name=exercise,sets=sets.toIntOrNull()?:0,reps=reps.toIntOrNull()?:0,weightKg=weight.toDoubleOrNull()?:0.0)) else emptyList();add(WorkoutEntry(dayKey=day,title=title,workoutType=type,mode=if(detailed)"detailed" else "quick",durationMinutes=duration.toIntOrNull()?:0,caloriesBurned=calories.toIntOrNull()?:0,notes=notes),ex,photos);show=false}}){Text("Save workout")}},dismissButton={TextButton(onClick={show=false}){Text("Cancel")}})
  }
+}
+@Composable private fun EditWorkoutDialog(item:WorkoutEntry,close:()->Unit,save:(WorkoutEntry)->Unit){
+ var title by remember(item.id){mutableStateOf(item.title)}
+ var type by remember(item.id){mutableStateOf(item.workoutType)}
+ var duration by remember(item.id){mutableStateOf(item.durationMinutes.toString())}
+ var calories by remember(item.id){mutableStateOf(item.caloriesBurned.toString())}
+ var notes by remember(item.id){mutableStateOf(item.notes)}
+ AlertDialog(onDismissRequest=close,title={Text("Edit workout")},text={Column(verticalArrangement=Arrangement.spacedBy(7.dp)){OutlinedTextField(title,{title=it},label={Text("Workout name")});Row(horizontalArrangement=Arrangement.spacedBy(5.dp)){listOf("Strength","Cardio","Yoga","Other").forEach{FilterChip(type==it,{type=it},label={Text(it)})}};OutlinedTextField(duration,{duration=it},label={Text("Duration, min")},keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Number));OutlinedTextField(calories,{calories=it},label={Text("Calories burned")},keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Number));OutlinedTextField(notes,{notes=it},label={Text("Notes")})}},confirmButton={TextButton(onClick={if(title.isNotBlank())save(item.copy(title=title.trim(),workoutType=type,durationMinutes=(duration.toIntOrNull()?:0).coerceAtLeast(0),caloriesBurned=(calories.toIntOrNull()?:0).coerceAtLeast(0),notes=notes))}){Text("Save")}},dismissButton={TextButton(onClick=close){Text("Cancel")}})
 }
 @Composable private fun DiaryScreen(day:String,entries:List<DiaryEntry>,dao:TrackerDao,save:(DiaryEntry,List<Uri>)->Unit){
  val existing=entries.firstOrNull{it.dayKey==day}
