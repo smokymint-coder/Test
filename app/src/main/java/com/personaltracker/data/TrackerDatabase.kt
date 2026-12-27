@@ -88,6 +88,7 @@ data class MediaAttachment(@PrimaryKey(autoGenerate=true) val id:Long=0,val owne
  @Query("SELECT * FROM media_attachments WHERE ownerType=:type AND ownerId=:ownerId ORDER BY createdAt") fun observeAttachments(type:String,ownerId:Long):Flow<List<MediaAttachment>>
  @Insert suspend fun addAttachment(item:MediaAttachment)
  @Delete suspend fun deleteAttachment(item:MediaAttachment)
+ @Query("DELETE FROM media_attachments WHERE ownerType=:type AND ownerId=:ownerId") suspend fun deleteAttachmentsForOwner(type:String,ownerId:Long)
 }
 
 @Database(entities=[Habit::class,HabitLog::class,Commitment::class,TrackerTask::class,TrackerNote::class,ChecklistItem::class,StepEntry::class,NutritionEntry::class,WorkoutEntry::class,WorkoutExercise::class,DiaryEntry::class,MediaAttachment::class,FoodProduct::class,NutritionGoal::class],version=6,exportSchema=false)
