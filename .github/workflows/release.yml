@@ -1,0 +1,77 @@
+name: Liora signed release
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  release:
+    name: Build signed Android release APK
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.9"
+      - name: Locate Android SDK
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -n "${ANDROID_HOME:-}"
+          SDKMANAGER="$(find "$ANDROID_HOME/cmdline-tools" -type f -name sdkmanager | sort | tail -n 1)"
+          test -n "$SDKMANAGER"
+          echo "SDKMANAGER=$SDKMANAGER" >> "$GITHUB_ENV"
+      - name: Install Android SDK packages
+        run: |
+          yes | "$SDKMANAGER" --licenses || true
+          "$SDKMANAGER" --install "platform-tools" "platforms;android-35" "build-tools;35.0.0"
+      - name: Verify signing secrets and prepare keystore
+        shell: bash
+        env:
+          LIORA_KEYSTORE_BASE64: ${{ secrets.LIORA_KEYSTORE_BASE64 }}
+          LIORA_KEYSTORE_PASSWORD: ${{ secrets.LIORA_KEYSTORE_PASSWORD }}
+          LIORA_KEY_ALIAS: ${{ secrets.LIORA_KEY_ALIAS }}
+          LIORA_KEY_PASSWORD: ${{ secrets.LIORA_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          for name in LIORA_KEYSTORE_BASE64 LIORA_KEYSTORE_PASSWORD LIORA_KEY_ALIAS LIORA_KEY_PASSWORD; do
+            if [ -z "${!name:-}" ]; then
+              echo "::error::Missing repository Actions secret: $name"
+              exit 1
+            fi
+          done
+          mkdir -p "$RUNNER_TEMP/liora-signing"
+          echo "$LIORA_KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/liora-signing/liora-upload.jks"
+          echo "LIORA_KEYSTORE_FILE=$RUNNER_TEMP/liora-signing/liora-upload.jks" >> "$GITHUB_ENV"
+          echo "LIORA_KEYSTORE_PASSWORD=$LIORA_KEYSTORE_PASSWORD" >> "$GITHUB_ENV"
+          echo "LIORA_KEY_ALIAS=$LIORA_KEY_ALIAS" >> "$GITHUB_ENV"
+          echo "LIORA_KEY_PASSWORD=$LIORA_KEY_PASSWORD" >> "$GITHUB_ENV"
+      - name: Bundle Bad Script font (Latin + Cyrillic)
+        run: |
+          set -euo pipefail
+          mkdir -p app/src/main/res/font app/src/main/assets
+          curl -fL --retry 3 "https://raw.githubusercontent.com/alexeiva/badscript/master/fonts/ttf/BadScript-Regular.ttf" -o app/src/main/res/font/bad_script.ttf
+          curl -fL --retry 3 "https://raw.githubusercontent.com/alexeiva/badscript/master/OFL.txt" -o app/src/main/assets/bad_script_license.txt
+      - name: Build signed release APK
+        run: gradle --no-daemon assembleRelease
+      - name: Verify APK signature
+        run: |
+          APK="app/build/outputs/apk/release/app-release.apk"
+          test -s "$APK"
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose "$APK"
+          cp "$APK" "app/build/outputs/apk/release/Liora-${GITHUB_SHA:0:7}.apk"
+      - name: Upload signed Liora release
+        uses: actions/upload-artifact@v4
+        with:
+          name: Liora-signed-release
+          path: app/build/outputs/apk/release/Liora-*.apk
+          if-no-files-found: error
