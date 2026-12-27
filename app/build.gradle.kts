@@ -7,7 +7,31 @@ plugins {
 android {
  namespace = "com.personaltracker"
  compileSdk = 35
- defaultConfig { applicationId = "com.personaltracker"; minSdk = 26; targetSdk = 35; versionCode = 1; versionName = "1.0.0" }
+ defaultConfig { applicationId = "com.personaltracker"; minSdk = 26; targetSdk = 35; versionCode = 2; versionName = "1.0.1" }
+ val releaseStoreFile = providers.environmentVariable("LIORA_KEYSTORE_FILE").orNull
+ val releaseStorePassword = providers.environmentVariable("LIORA_KEYSTORE_PASSWORD").orNull
+ val releaseKeyAlias = providers.environmentVariable("LIORA_KEY_ALIAS").orNull
+ val releaseKeyPassword = providers.environmentVariable("LIORA_KEY_PASSWORD").orNull
+ signingConfigs {
+  create("lioraRelease") {
+   if (!releaseStoreFile.isNullOrBlank() && !releaseStorePassword.isNullOrBlank() &&
+       !releaseKeyAlias.isNullOrBlank() && !releaseKeyPassword.isNullOrBlank()) {
+    storeFile = file(releaseStoreFile)
+    storePassword = releaseStorePassword
+    keyAlias = releaseKeyAlias
+    keyPassword = releaseKeyPassword
+   }
+  }
+ }
+ buildTypes {
+  getByName("release") {
+   isMinifyEnabled = false
+   if (!releaseStoreFile.isNullOrBlank() && !releaseStorePassword.isNullOrBlank() &&
+       !releaseKeyAlias.isNullOrBlank() && !releaseKeyPassword.isNullOrBlank()) {
+    signingConfig = signingConfigs.getByName("lioraRelease")
+   }
+  }
+ }
  buildFeatures { compose = true }
  compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }
  kotlinOptions { jvmTarget = "17" }
