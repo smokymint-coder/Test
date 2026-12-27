@@ -1,5 +1,6 @@
 package com.personaltracker
 import android.os.Bundle
+import android.app.Activity
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.*
@@ -24,8 +25,9 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.platform.LocalContext
-import com.google.mlkit.vision.codescanner.GmsBarcodeScanning
-import kotlinx.coroutines.tasks.await
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import com.google.zxing.integration.android.IntentIntegrator
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.personaltracker.data.*
 import kotlinx.coroutines.launch
@@ -209,6 +211,7 @@ private fun elapsed(start:Long):String{val ms=(System.currentTimeMillis()-start)
  var fatPer100 by remember{mutableStateOf("")}
  var carbsPer100 by remember{mutableStateOf("")}
  var showManual by remember{mutableStateOf(false)}
+ val scanLauncher=rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()){result->val code=result.data?.getStringExtra("SCAN_RESULT");if(result.resultCode==Activity.RESULT_OK&&!code.isNullOrBlank()){query=code;scope.launch{val food=FoodCatalogRepository.byBarcode(code,dao);if(food!=null)chooseFood(food)else message="No product with this barcode was found."}}}
  val kcal=meals.sumOf{it.calories};val protein=meals.sumOf{it.protein};val fat=meals.sumOf{it.fat};val carbs=meals.sumOf{it.carbs}
  fun chooseFood(food:FoodProduct){selected=food;grams="100";kcalPer100=food.caloriesPer100.toString();proteinPer100=food.proteinPer100.toString();fatPer100=food.fatPer100.toString();carbsPer100=food.carbsPer100.toString()}
  Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom=24.dp)){
@@ -240,7 +243,7 @@ private fun elapsed(start:Long):String{val ms=(System.currentTimeMillis()-start)
    }
    OutlinedTextField(usdaKey,{usdaKey=it;context.getSharedPreferences("liora_settings",android.content.Context.MODE_PRIVATE).edit().putString("usda_api_key",it).apply()},modifier=Modifier.fillMaxWidth(),label={Text("USDA API key (optional)")},singleLine=true)
    Text("Open Food Facts works without a key. USDA is added when you enter your own key.",color=Muted,fontSize=13.sp)
-   Row(verticalAlignment=Alignment.CenterVertically){TextButton(onClick={scope.launch{runCatching{GmsBarcodeScanning.getClient(context).startScan().await()?.rawValue}.onSuccess{code->if(!code.isNullOrBlank()){query=code;searching=true;val food=FoodCatalogRepository.byBarcode(code,dao);if(food!=null)chooseFood(food) else message="No product with this barcode was found.";searching=false}}.onFailure{message="Barcode scanner unavailable. You can enter the barcode above."}}}){Icon(Icons.Default.QrCodeScanner,null);Text(" Scan barcode")}}
+   Row(verticalAlignment=Alignment.CenterVertically){TextButton(onClick={val activity=context as? Activity;if(activity!=null){val intent=IntentIntegrator(activity).setDesiredBarcodeFormats(IntentIntegrator.PRODUCT_CODE_TYPES).setPrompt("Scan a product barcode").setBeepEnabled(false).setBarcodeImageEnabled(false).createScanIntent();scanLauncher.launch(intent)}}){Icon(Icons.Default.QrCodeScanner,null);Text(" Scan barcode")}}
    if(message.isNotBlank())Text(message,color=Muted,fontSize=14.sp)
    results.forEach{food->Row(Modifier.fillMaxWidth().clickable{chooseFood(food)}.padding(vertical=8.dp),verticalAlignment=Alignment.CenterVertically){Column(Modifier.weight(1f)){Text(food.name,color=Ink,fontSize=16.sp,fontWeight=FontWeight.SemiBold);Text(listOf(food.brand,food.source).filter{it.isNotBlank()}.joinToString(" · "),color=Muted,fontSize=12.sp);Text("${food.caloriesPer100.toInt()} kcal · Б ${food.proteinPer100.toInt()} · Ж ${food.fatPer100.toInt()} · У ${food.carbsPer100.toInt()} на 100 г",color=Muted,fontSize=13.sp)};Icon(Icons.Default.AddCircleOutline,null,tint=Violet)}}
   }
