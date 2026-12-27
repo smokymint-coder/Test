@@ -1,6 +1,6 @@
-# Personal Tracker — working title
+# Liora
 
-A native Android personal life journal and tracker. The final product name is intentionally pending the user's choice.
+A native Android personal life journal and tracker. Liora is the product name used in the Android launcher, app interface, and release APK artifact.
 
 ## Product principles
 - Practical everyday tool; no RPG, fantasy, character progression, quests, or game mechanics.
@@ -42,7 +42,7 @@ Requires JDK 17, Android SDK, and Gradle 8.9.
 gradle assembleDebug
 ```
 
-APK output: `app/build/outputs/apk/debug/app-debug.apk`.
+APK output: `app/build/outputs/apk/debug/Liora.apk`.
 
 ## Remaining implementation phases
 - Compose screens and navigation for nutrition, workouts, diary, and calendar.
