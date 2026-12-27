@@ -52,7 +52,7 @@ data class MediaAttachment(@PrimaryKey(autoGenerate=true) val id:Long=0,val owne
  @Query("UPDATE commitments SET isActive=1,pausedDurationMs=pausedDurationMs+CASE WHEN pausedAt IS NULL THEN 0 ELSE :at-pausedAt END,pausedAt=NULL WHERE id=:id") suspend fun resumeCommitment(id:Long,at:Long)
  @Delete suspend fun deleteCommitment(item:Commitment)
  @Query("SELECT * FROM tasks ORDER BY isDone ASC,dueAt IS NULL,dueAt ASC,createdAt DESC") fun observeTasks():Flow<List<TrackerTask>>
- @Insert suspend fun addTask(item:TrackerTask)
+ @Insert suspend fun addTask(item:TrackerTask):Long
  @Update suspend fun updateTask(item:TrackerTask)
  @Query("UPDATE tasks SET isDone=:done WHERE id=:id") suspend fun setTaskDone(id:Long,done:Boolean)
  @Delete suspend fun deleteTask(item:TrackerTask)
