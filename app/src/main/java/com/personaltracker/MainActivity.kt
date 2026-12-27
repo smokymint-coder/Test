@@ -211,6 +211,7 @@ private fun elapsed(start:Long):String{val ms=(System.currentTimeMillis()-start)
  var fatPer100 by remember{mutableStateOf("")}
  var carbsPer100 by remember{mutableStateOf("")}
  var showManual by remember{mutableStateOf(false)}
+ fun chooseFood(food:FoodProduct){selected=food;grams="100";kcalPer100=food.caloriesPer100.toString();proteinPer100=food.proteinPer100.toString();fatPer100=food.fatPer100.toString();carbsPer100=food.carbsPer100.toString()}
  val scanLauncher=rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()){result->val code=result.data?.getStringExtra("SCAN_RESULT");if(result.resultCode==Activity.RESULT_OK&&!code.isNullOrBlank()){query=code;scope.launch{val food=FoodCatalogRepository.byBarcode(code,dao);if(food!=null)chooseFood(food)else message="No product with this barcode was found."}}}
  val kcal=meals.sumOf{it.calories};val protein=meals.sumOf{it.protein};val fat=meals.sumOf{it.fat};val carbs=meals.sumOf{it.carbs}
  Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom=24.dp)){
