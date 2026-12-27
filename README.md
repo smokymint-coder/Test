@@ -1,53 +1,62 @@
 # Liora
 
-A native Android personal life journal and tracker. Liora is the product name used in the Android launcher, app interface, and release APK artifact.
+Liora is a native Android personal tracker and daily journal. It is a practical everyday app, not an RPG or game.
 
-## Product principles
-- Practical everyday tool; no RPG, fantasy, character progression, quests, or game mechanics.
-- Warm Botanical visual identity: warm cream, sand, muted olive, terracotta, and earth brown.
-- Manual light/dark theme selection.
-- Bad Script typography throughout the interface, with Cyrillic and Latin support.
-- Local-first storage. Existing user data must be preserved through Room migrations.
+## Product design
+- Warm Botanical palette: warm cream, sand, muted olive, terracotta, and earth brown.
+- Manually switchable Warm Botanical light and Forest Night dark themes.
+- Bad Script typography with Latin and Cyrillic support.
+- Local-first Room database. Database migrations are explicit; destructive migration is disabled.
 
-## Main product modules
-1. Today — daily overview and quick actions.
-2. Habits — configurable daily, weekly, and monthly targets with completion history.
-3. Commitments — start/pause/resume counters for long-term personal commitments.
-4. Tasks — dated and undated tasks, priorities, and completion state.
-5. Nutrition — built-in food and meal logging with calories, protein, fat, and carbohydrates; meal types and gram amounts.
-6. Workouts — quick logging and detailed mode with exercises, sets, reps, weights, cardio distance/time, duration, calories, and notes.
-7. Diary — dated daily entries and mood.
-8. Photos — multiple photo attachments for workout and diary entries.
-9. Calendar — unified date-based view across tasks, habits, meals, workouts, and diary.
-10. Statistics — weekly/monthly trends for habits, nutrition, and workouts.
+## Main modules
+1. Today dashboard and quick actions.
+2. Habits with configurable targets and completion history.
+3. Commitments with elapsed-time counters and pause/resume.
+4. Tasks with due dates, priorities, completion, editing, and reminders.
+5. Nutrition with meals, gram-based portions, calories, protein, fat, and carbohydrates; custom foods, barcode lookup, USDA FoodData Central and Open Food Facts search.
+6. Workouts with quick and detailed logging, exercise sets/reps/weights, cardio data, editing, and photo attachments.
+7. Diary with dated entries, mood, editing, and photo attachments.
+8. Calendar with day navigation and combined activity history.
+9. Statistics with selectable weekly and 30-day summaries, including nutrition, workouts, steps, tasks, and habits.
+10. Manual step tracking with a configurable daily goal.
+11. Notes and checklists.
+12. Local database backup and restore.
 
-## Data layer status
-- Kotlin + Jetpack Compose Android application.
-- Room database currently uses schema version 6. Migrations 1→2→3→4→5→6 are registered; migration 5→6 adds commitment pause bookkeeping without deleting existing records.
-- Version 1 to 2 migration preserves existing habits, logs, commitments, and tasks while adding checklists.
-- Version 2 to 3 migration adds nutrition entries, workout sessions and exercises, daily diary entries, and polymorphic media attachments.
-- Nutrition is tracked natively in this app. EatFit integration is not assumed; any future import must be verified and optional.
+## Data and privacy
+- Kotlin, Jetpack Compose, Room, WorkManager.
+- USDA API key is stored using AndroidX EncryptedSharedPreferences; do not commit API keys.
+- Photo selection uses Android's document picker and takes persistable read permission where supported. Photo attachment records store content URIs in the local database.
+- A database backup preserves database rows and attachment URI strings, but does **not** package the original photo files or guarantee those URIs will work on another device. Keep original photos separately.
+- Nutrition and tracker records are stored locally. Food search requires internet access.
 
-## Current implementation notes
-- Nutrition values are stored per entry, with a gram amount and macros.
-- Workout sessions support both `quick` and `detailed` modes.
-- Photos are represented as URI attachments associated with a diary or workout record. The UI must use Android's photo picker and persist URI permissions or copy selected media into app-managed storage.
-- Calendar supports day-by-day navigation and reads persisted habit logs, tasks, meals, workouts, steps, and diary entries.
-- Statistics include persisted weekly nutrition totals, workout duration/count, step history, task completion, and habit logs.
-- Any schema change must include a tested Room migration; never use destructive migration.
+## Build variants
+- Debug APK: `gradle --no-daemon assembleDebug`.
+- Signed release APK: `gradle --no-daemon assembleRelease` after supplying the signing environment variables below.
+- Release version: 1.0.1 (versionCode 2).
 
-## Build
-Requires JDK 17, Android SDK, and Gradle 8.9.
+### Signing a release
+Never commit the keystore or passwords to the repository. The Gradle release build reads:
+- `LIORA_KEYSTORE_FILE`
+- `LIORA_KEYSTORE_PASSWORD`
+- `LIORA_KEY_ALIAS`
+- `LIORA_KEY_PASSWORD`
 
-```bash
-gradle assembleDebug
-```
+The GitHub Actions workflow `.github/workflows/release.yml` is manually triggered. Configure these repository Actions secrets:
+- `LIORA_KEYSTORE_BASE64` — base64-encoded upload keystore file.
+- `LIORA_KEYSTORE_PASSWORD`
+- `LIORA_KEY_ALIAS`
+- `LIORA_KEY_PASSWORD`
 
-APK output: `app/build/outputs/apk/debug/Liora.apk`.
+The workflow fails rather than silently producing an unsigned artifact if any signing secret is missing. Keep a secure offline copy of the keystore and its passwords: losing the signing key can prevent seamless app updates.
 
-## Remaining work before a final release
-- Photo picker, attachment previews, and durable media access for workouts and diary.
-- Full edit flows for existing habits, tasks, meals, workouts, and diary entries.
-- Monthly trend views, richer charts, recurring tasks, and reminders.
-- Backup/export and restore, plus an Android home-screen widget.
-- Automated Room migration and UI scenario tests, followed by installation and manual testing on a physical Android device.
+## Release verification status
+A successful CI debug build confirms compilation and packaging only; it is not proof of correct runtime behavior. Before publishing a production release:
+- Run the signed release workflow and verify the APK signature.
+- Install on a physical Android device and exercise first launch, database persistence, app restart, and upgrade from the previous installed build.
+- Test Room migrations with representative databases from earlier schema versions.
+- Test photo selection, app restart, deletion, and behavior after backup restore or moving to another device.
+- Test USDA key storage, offline behavior, barcode scanning, nutrition calculations, task reminders, and all create/edit/delete flows.
+- Check accessibility and legibility of Bad Script at small sizes on different Android screen sizes.
+
+## CI
+The regular Android CI workflow builds and uploads a **debug** APK. It must not be presented as a signed production release.
