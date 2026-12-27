@@ -69,9 +69,13 @@ jobs:
       - name: Build debug APK
         run: gradle --no-daemon assembleDebug
 
-      - name: Upload debug APK
+      - name: Prepare branded APK
+        shell: bash
+        run: cp app/build/outputs/apk/debug/app-debug.apk app/build/outputs/apk/debug/Liora.apk
+
+      - name: Upload Liora APK
         uses: actions/upload-artifact@v4
         with:
-          name: personal-tracker-debug
-          path: app/build/outputs/apk/debug/app-debug.apk
+          name: Liora-Android-APK
+          path: app/build/outputs/apk/debug/Liora.apk
           if-no-files-found: error
